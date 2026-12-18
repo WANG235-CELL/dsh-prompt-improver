@@ -1,0 +1,65 @@
+{
+  "name": "dsh-prompt-improver",
+  "version": "1.4.0",
+  "type": "module",
+  "description": "DeepSeek Harness 对话输入框右下角「增强提示词」按钮：Host LLM 迭代收敛优化，本地规则引擎兜底，评分与上下文采集 | Prompt enhancer button for the DSH composer: iterative LLM optimization with a local rule-engine fallback",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "prompt",
+    "prompt-optimizer",
+    "composer"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "WANG235-CELL",
+    "url": "https://github.com/WANG235-CELL"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WANG235-CELL/dsh-prompt-improver.git"
+  },
+  "bugs": {
+    "url": "https://github.com/WANG235-CELL/dsh-prompt-improver/issues"
+  },
+  "homepage": "https://github.com/WANG235-CELL/dsh-prompt-improver#readme",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./optimizer": "./optimizer-core.js",
+    "./evaluator": "./evaluator.js",
+    "./llm-engine": "./llm-engine.js",
+    "./meta-prompt": "./meta-prompt.js",
+    "./templates": "./templates.js",
+    "./settings-core": "./settings-core.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "optimizer-core.js",
+    "evaluator.js",
+    "llm-engine.js",
+    "meta-prompt.js",
+    "templates.js",
+    "settings-core.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  },
+  "scripts": {
+    "sync": "node tools/sync-inline.mjs",
+    "verify": "node tools/check-pack.mjs",
+    "test": "node selftest-core.mjs && node selftest-llm.mjs && node selftest-route.mjs && node selftest-templates.mjs && node selftest-context.mjs && node selftest-variants.mjs && node selftest-settings.mjs && node selftest-edge.mjs && node selftest-drift.mjs && node selftest-perf.mjs"
+  }
+}
