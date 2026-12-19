@@ -75,6 +75,7 @@ client.js         Client 侧：UI 按钮、设置面板、写回/撤销、locale
 optimizer-core.js 本地规则引擎
 evaluator.js      五维评分器
 llm-engine.js     直连 LLM 引擎（自定义端点用）
+meta-prompt.js    优化指令模板（提示词工程规则，供迭代收敛使用）
 chat-context.js   会话尾部窗口抽取（宿主 Chat 契约 → 上下文，纯函数）
 settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
