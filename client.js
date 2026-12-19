@@ -35,7 +35,9 @@
  */
 if (typeof window !== 'undefined' && window.__ModuleLoader__) {
   window.__ModuleLoader__.load({
-    id: '@local/prompt-optimizer',
+    // 注册 id 必须等于 package.json 的 name：宿主按「包名」匹配客户端图行，
+    // 对不上时整个客户端 bundle 不会加载（按钮也不出现）。
+    id: 'dsh-prompt-improver',
     factory(require) {
       return registerPromptOptimizer(require);
     },

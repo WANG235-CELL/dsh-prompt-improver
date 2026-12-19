@@ -39,7 +39,10 @@ new Function('window', finalSrc)(win);
 
 const spec = win.__captured__ && win.__captured__.spec;
 assert.ok(spec, '应捕获到 load 的 spec');
-assert.equal(spec.id, '@local/prompt-optimizer', '插件 id 应为 @local/prompt-optimizer');
+// 注册 id 必须与 package.json 的 name 一致：宿主以包名作为客户端图行 id，
+// 不一致时客户端 bundle 整体不加载（症状：按钮不出现、无报错）。
+const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+assert.equal(spec.id, pkg.name, `插件 id 应等于 package.json 的 name（${pkg.name}）`);
 assert.equal(typeof spec.factory, 'function', 'spec 应含 factory');
 
 // ---- 执行 factory 取模块对象 ----
