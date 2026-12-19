@@ -62,6 +62,7 @@
   "scripts": {
     "sync": "node tools/sync-inline.mjs",
     "verify": "node tools/check-pack.mjs",
+    "release": "node tools/check-pack.mjs && npm publish",
     "test": "node selftest-core.mjs && node selftest-llm.mjs && node selftest-route.mjs && node selftest-templates.mjs && node selftest-context.mjs && node selftest-variants.mjs && node selftest-settings.mjs && node selftest-edge.mjs && node selftest-drift.mjs && node selftest-perf.mjs"
   }
 }
