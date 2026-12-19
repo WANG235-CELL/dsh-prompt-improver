@@ -37,7 +37,7 @@ npm install dsh-prompt-improver
 git clone https://github.com/WANG235-CELL/dsh-prompt-improver.git
 cd dsh-prompt-improver
 npm install   # 无运行时依赖，仅可选
-npm test      # 8 个自测套件（含 77 例边界自测）
+npm test      # 10 个自测套件（含 83 例边界自测）
 ```
 
 ## 使用
@@ -63,8 +63,8 @@ npm test      # 8 个自测套件（含 77 例边界自测）
 ## 开发
 
 ```bash
-npm test          # 回归：core / llm / route / templates / context / variants / settings
-node selftest-edge.mjs   # 边界自测 83 例（宿主契约桩、网络桩、缺陷回归）
+npm test          # 回归：core / llm / route / templates / context / variants / settings / edge / drift / perf（10 套件）
+npm run verify    # 发布内容校验（npm pack 白名单 15 个文件）
 ```
 
 结构：
