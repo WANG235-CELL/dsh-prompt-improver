@@ -340,94 +340,110 @@ await t('B8 全 0 分轮次 → 不采用 LLM 输出，返回原文', async () =
 });
 
 // ================================================================
-// Part C：Client DOM 交互边界
+// Part C：Client 会话采集边界（宿主 Chat 契约，零 DOM）
 // ================================================================
-await t('C1 collectRecentContext：editor 为 null → 空串 + 明确错误', async () => {
+/** 构造宿主 Chat 节点仓库桩（ChatNodeStore：values() 返回节点数组）。 */
+function makeNodeStore(nodes) {
+  return { values: () => nodes };
+}
+/** 用户消息节点（kind 'user'，data.content 为 ContentBlock[]）。 */
+function userNode(seq, text, extra) {
+  return Object.assign(
+    { key: `u${seq}`, kind: 'user', anchorSeq: seq, visibility: 'visible', data: { content: [{ type: 'text', text }] } },
+    extra || {},
+  );
+}
+/** 助手回复节点（kind 'assistant-step'，data.blocks 为 AssistantBlock[]）。 */
+function assistantNode(seq, text, extra) {
+  return Object.assign(
+    { key: `a${seq}`, kind: 'assistant-step', anchorSeq: seq, visibility: 'visible', data: { blocks: [{ kind: 'text', text }] } },
+    extra || {},
+  );
+}
+
+await t('C1 collectRecentContext：节点仓库缺失 → 空串不崩', async () => {
   const I = loadClientModule();
-  const doc = makeDoc();
-  const r = I.collectRecentContext(null, 10, doc);
-  assert.equal(r, '');
+  assert.equal(I.collectRecentContext(null, 10), '');
+  assert.equal(I.collectRecentContext({}, 10), '', '无 values() 的对象应视为无仓库');
 });
 
-await t('C2 collectRecentContext：limit=0 / 负数 / NaN → 不采集', async () => {
+await t('C2 collectRecentContext：limit=0 / 负数 → 不采集；NaN / Infinity → 回退默认上限', async () => {
   const I = loadClientModule();
-  for (const limit of [0, -5, NaN, Infinity]) {
-    const doc = makeDoc();
-    doc._qa['[class*="_bubble_"],.chat-message'] = [];
-    const r = I.collectRecentContext(makeEl('textarea'), limit, doc);
-    assert.equal(r, '', `limit=${limit} 应不采集`);
-  }
+  const store = makeNodeStore([userNode(1, '你好')]);
+  assert.equal(I.collectRecentContext(store, 0), '', 'limit=0 应不采集');
+  assert.equal(I.collectRecentContext(store, -5), '', '负数应视为 0');
+  assert.notEqual(I.collectRecentContext(store, NaN), '', 'NaN 应回退默认上限');
+  assert.notEqual(I.collectRecentContext(store, Infinity), '', 'Infinity 应回退默认上限');
 });
 
 await t('C3 collectRecentContext：limit 超上限截断为 CTX_MAX_MESSAGES', async () => {
-  const doc = makeDoc();
-  const I = loadClientModule({ doc });
-  doc._qa['[class*="_bubble_"],.chat-message'] = Array.from({ length: 30 }, (_, i) => {
-    const b = makeEl('div'); b.className = '_bubble_abc'; b.textContent = `消息${i}`;
-    return b;
-  });
-  const editor = makeEl('textarea');
-  const r = I.collectRecentContext(editor, 999);
-  assert.ok(r.split('\n---\n').length <= 20, '最多采集 CTX_MAX_MESSAGES 条');
-  assert.ok(r.includes('消息29'), '取最近的消息');
-});
-
-await t('C4 collectRecentContext：不含编辑器的气泡被排除', async () => {
-  const doc = makeDoc();
-  const I = loadClientModule({ doc });
-  const editor = makeEl('textarea');
-  const containing = makeEl('div'); containing.className = '_bubble_x'; containing.appendChild(editor);
-  const normal = makeEl('div'); normal.className = '_bubble_y'; normal.textContent = '正常消息';
-  doc._qa['[class*="_bubble_"],.chat-message'] = [containing, normal];
-  const r = I.collectRecentContext(editor, 10);
-  assert.ok(r.includes('正常消息'), '正常消息保留');
-  assert.ok(!r.includes('undefined'), '不含编辑器气泡不得产出乱码');
-});
-
-await t('C5 collectRecentContext：空气泡被排除', async () => {
-  const doc = makeDoc();
-  const I = loadClientModule({ doc });
-  const empty = makeEl('div'); empty.className = '_bubble_e'; empty.textContent = '   ';
-  const full = makeEl('div'); full.className = '_bubble_f'; full.textContent = '有内容';
-  doc._qa['[class*="_bubble_"],.chat-message'] = [empty, full];
-  const r = I.collectRecentContext(makeEl('textarea'), 10);
-  assert.ok(r.includes('有内容') && !r.trimEnd().endsWith('   有内容   '));
-  assert.equal(r, '有内容');
-});
-
-await t('C6 collectRecentContext：无任何气泡 → 空串不崩', async () => {
   const I = loadClientModule();
-  const doc = makeDoc();
-  doc._qa['[class*="_bubble_"],.chat-message'] = [];
-  const r = I.collectRecentContext(makeEl('textarea'), 10, doc);
-  assert.equal(r, '');
+  const nodes = Array.from({ length: 30 }, (_, i) => userNode(i + 1, `消息${i}`));
+  const r = I.collectRecentContext(makeNodeStore(nodes), 999);
+  assert.ok(r.split('\n---\n').length <= 10, '最多采集 CTX_MAX_MESSAGES 条');
+  assert.ok(r.includes('消息29'), '取最近的消息');
+  assert.ok(!r.includes('用户：消息0'), '最早的应被截掉');
+});
+
+await t('C4 collectRecentContext：隐藏节点被排除', async () => {
+  const I = loadClientModule();
+  const nodes = [userNode(1, '可见问'), userNode(2, '隐藏问', { visibility: 'hidden' })];
+  const r = I.collectRecentContext(makeNodeStore(nodes), 10);
+  assert.ok(r.includes('可见问'), '可见节点应保留');
+  assert.ok(!r.includes('隐藏问'), '隐藏节点应排除');
+});
+
+await t('C5 collectRecentContext：空文本节点与非对话节点被排除', async () => {
+  const I = loadClientModule();
+  const nodes = [
+    userNode(1, '   '),
+    { key: 'tool1', kind: 'tool', anchorSeq: 2, visibility: 'visible', data: {} },
+    assistantNode(3, '有内容'),
+  ];
+  const r = I.collectRecentContext(makeNodeStore(nodes), 10);
+  assert.equal(r, '助手：有内容');
+});
+
+await t('C6 collectRecentContext：无任何节点 → 空串不崩', async () => {
+  const I = loadClientModule();
+  assert.equal(I.collectRecentContext(makeNodeStore([]), 10), '');
+  assert.equal(I.collectRecentContext(makeNodeStore(null), 10), '');
 });
 
 await t('C7 collectRecentContext：字符预算截断（3000 上限、单条 800 截断）', async () => {
   const I = loadClientModule();
-  const doc = makeDoc();
-  const long1 = makeEl('div'); long1.className = '_bubble_1'; long1.textContent = 'a'.repeat(2000);
-  const long2 = makeEl('div'); long2.className = '_bubble_2'; long2.textContent = 'b'.repeat(2000);
-  doc._qa['[class*="_bubble_"],.chat-message'] = [long1, long2];
-  const r = I.collectRecentContext(makeEl('textarea'), 10, doc);
+  const nodes = [userNode(1, 'a'.repeat(2000)), userNode(2, 'b'.repeat(2000))];
+  const r = I.collectRecentContext(makeNodeStore(nodes), 10);
   assert.ok(r.length <= 3000, `预算截断：${r.length}`);
-  const lone = makeEl('div'); lone.className = '_bubble_3'; lone.textContent = 'c'.repeat(1500);
-  const doc2 = makeDoc();
-  doc2._qa['[class*="_bubble_"],.chat-message'] = [lone];
-  const r2 = I.collectRecentContext(makeEl('textarea'), 10, doc2);
+  const lone = [userNode(1, 'c'.repeat(1500))];
+  const r2 = I.collectRecentContext(makeNodeStore(lone), 10);
   assert.ok(r2.length <= 800, `单条截断 800：${r2.length}`);
 });
 
-await t('C8 collectRecentContext：Shadow DOM 内气泡可收集且去重', async () => {
-  const doc = makeDoc();
-  const I = loadClientModule({ doc });
-  const host = makeEl('div'); host.className = 'message-host';
-  const inner = makeEl('div'); inner.className = '_bubble_shadow'; inner.textContent = 'shadow 内容';
-  host.shadowRoot = { querySelectorAll: (sel) => (sel.includes('_bubble_') ? [inner] : []) };
-  doc._qa['[class*="_bubble_"],.chat-message'] = [];
-  doc._qa['*'] = [host];
-  const r = I.collectRecentContext(makeEl('textarea'), 10);
-  assert.ok(r.includes('shadow 内容'), 'Shadow DOM 消息应可收集');
+await t('C8 collectRecentContext：推理与工具调用不进上下文；按 anchorSeq 取最近', async () => {
+  const I = loadClientModule();
+  const nodes = [
+    userNode(1, '第一问'),
+    {
+      key: 'a2',
+      kind: 'assistant-step',
+      anchorSeq: 2,
+      visibility: 'visible',
+      data: {
+        blocks: [
+          { kind: 'reasoning', text: '内部思考' },
+          { kind: 'tool-call', callId: 'c1', name: 'read', argsRaw: '{}' },
+          { kind: 'text', text: '正式回答' },
+        ],
+      },
+    },
+    userNode(3, '第二问'),
+  ];
+  const r = I.collectRecentContext(makeNodeStore(nodes), 2);
+  assert.ok(!r.includes('内部思考'), '推理块不应进上下文');
+  assert.ok(!r.includes('read'), '工具调用不应进上下文');
+  assert.ok(r.includes('正式回答') && r.includes('第二问'), '应保留最近两条');
+  assert.ok(r.indexOf('正式回答') < r.indexOf('第二问'), '应按 anchorSeq 顺序');
 });
 
 await t('C9 findEditor：编辑器在 composer scope 内优先', async () => {

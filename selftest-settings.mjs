@@ -219,7 +219,7 @@ assert.equal(S.MAX_CUSTOM_MODELS, 20);
 // ---- 3) client.js 侧契约（面板接线） ----
 assert.ok(clientSrc.includes('function SettingsPanel'), 'client.js 应含设置面板组件');
 assert.ok(clientSrc.includes('onContextMenu'), '按钮应支持右键打开面板');
-assert.ok(/collectRecentContext\(editor, settings\.ctxMessages\)/.test(clientSrc), '上下文条数应来自设置');
+assert.ok(/collectRecentContext\(nodeStore, settings\.ctxMessages\)/.test(clientSrc), '上下文条数应来自设置');
 assert.ok(/resolveSelection\(settings, \{ hostModels: hostModelsCache\.list \}\)/.test(clientSrc), '应按设置解析模型选择');
 assert.ok(/enhanceViaHost\(draft\.text, context, selection/.test(clientSrc), '请求应携带模型选择');
 assert.ok(clientSrc.includes('settingsBus'), '应有设置状态总线');

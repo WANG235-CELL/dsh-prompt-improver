@@ -31,6 +31,7 @@ export const TARGETS = [
   { file: 'client.js', module: 'settings-core.js', key: 'SETTINGS', indent: 2 },
   { file: 'client.js', module: 'optimizer-core.js', key: 'ENGINE', indent: 2 },
   { file: 'client.js', module: 'evaluator.js', key: 'EVALUATOR', indent: 2 },
+  { file: 'client.js', module: 'chat-context.js', key: 'CHATCTX', indent: 2 },
   { file: 'index.js', module: 'evaluator.js', key: 'EVALUATOR', indent: 0 },
   { file: 'index.js', module: 'meta-prompt.js', key: 'META', indent: 0 },
 ];

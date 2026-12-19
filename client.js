@@ -21,6 +21,8 @@
  * - 尾部窗口上下文（v1.2.0，Layer-2 ①）：草稿 <200 字时采集最近 ≤4 条/≤3000 字
  *   对话消息随请求发送，host 仅首轮拼入 prompt 辅助场景推断；长草稿自带场景信息，
  *   跳过采集（成本豁免）。采集失败静默降级为无上下文。
+ *   数据来源为宿主 Chat 契约：槽位标准 props 的 useChat → s.nodes（稳定节点仓库），
+ *   点击时读 values() 取当下最新节点；不再遍历宿主聊天 DOM。
  * - 引擎：optimizer-core.js（Node 自测单一事实来源）同源内联。
  * - 视觉：作用域 class + 组件内注入 <style>；颜色只用 var(--dsw-alias-*, fallback)；
  *   尺寸/圆角/stroke 已按宿主 asar 源码校准。
@@ -59,7 +61,7 @@ function registerPromptOptimizer(require) {
     ReactDOM = null;
   }
 
-  const VERSION = 'v1.4.0';
+  const VERSION = 'v1.5.0';
 
   // ================================================================
   // PO_SETTINGS —— 与 settings-core.js 同源的纯函数副本（内联）。
@@ -921,73 +923,175 @@ function registerPromptOptimizer(require) {
   /** 最近一次采集的诊断信息（随请求上报，便于定位选择器问题）。 */
   let CTX_DEBUG = null;
 
+  // >>> INLINE:chat-context.js BEGIN（由 tools/sync-inline.mjs 生成，请勿手改） >>>
+  const PO_CHATCTX = (() => {
+    // 尾部窗口上下文的会话数据抽取（纯函数，零 DOM、零宿主依赖）。
+    //
+    // 为什么不再扫 DOM：宿主聊天 DOM 属于宿主实现（class 名带哈希、会随版本变），
+    // 插件去遍历它既脆又越界。宿主通过 slot 标准 props 把会话数据递出来，
+    // 这里只消费那份契约：
+    //
+    //   节点（ChatConversationViewNode）
+    //     { key, kind, id, target, data, anchorSeq, location, visibility }
+    //
+    //   文本字段（按 Chat 契约取，字段名以宿主为准）
+    //     kind 'user' / 'steering'   → data.content: ContentBlock[]  → type==='text' 的 text
+    //     kind 'assistant-step'       → data.blocks:  AssistantBlock[] → kind==='text' 的 text
+    //     其它 kind（context / turn-trigger / tool / command …）不是对话正文，跳过
+    //
+    // 宿主自带的导航预览只留 50（问）/120（答）字，够画侧栏、不够做场景推断，
+    // 所以这里取全文，再按尾部窗口预算截断。
+
+    /** 上下文条数硬上限（与设置面板 0..10 对齐）。 */
+    const CHAT_CTX_MAX_MESSAGES = 10;
+    /** 上下文总长上限（字）。 */
+    const CHAT_CTX_MAX_CHARS = 3000;
+    /** 单条消息上限（字）。 */
+    const CHAT_CTX_MSG_CHARS = 800;
+
+    /** 条目的角色标记（写进上下文，让模型知道谁说的）。 */
+    const ROLE_LABEL = { user: '用户：', assistant: '助手：' };
+
+    /**
+     * 取一条用户消息的纯文本。
+     * @param {any} data 节点 data（UserMessageNode / SteeringMessageNode 形状）
+     * @returns {string} 拼接后的文本；无文本返回 ''
+     */
+    function extractUserText(data) {
+      const content = data && Array.isArray(data.content) ? data.content : [];
+      return content
+        .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
+        .map((b) => b.text)
+        .join('\n')
+        .trim();
+    }
+
+    /**
+     * 取一条助手回复的纯文本（只取 text 块，reasoning / tool-call 不进上下文）。
+     * @param {any} data 节点 data（AssistantChatData 形状）
+     * @returns {string} 拼接后的文本；无文本返回 ''
+     */
+    function extractAssistantText(data) {
+      const blocks = data && Array.isArray(data.blocks) ? data.blocks : [];
+      return blocks
+        .filter((b) => b && b.kind === 'text' && typeof b.text === 'string')
+        .map((b) => b.text)
+        .join('\n')
+        .trim();
+    }
+
+    /**
+     * 把宿主节点数组转成按时间排序的对话条目。
+     * 隐藏节点（visibility==='hidden'）与空文本节点都会被丢掉。
+     * @param {readonly any[]} nodes 宿主会话节点数组
+     * @returns {{role: 'user'|'assistant', text: string}[]}
+     */
+    function collectChatEntries(nodes) {
+      if (!Array.isArray(nodes)) return [];
+      const picked = [];
+      for (const node of nodes) {
+        if (!node || typeof node !== 'object') continue;
+        if (node.visibility === 'hidden') continue;
+        let role = '';
+        let text = '';
+        if (node.kind === 'user' || node.kind === 'steering') {
+          role = 'user';
+          text = extractUserText(node.data);
+        } else if (node.kind === 'assistant-step') {
+          role = 'assistant';
+          text = extractAssistantText(node.data);
+        } else {
+          continue;
+        }
+        text = text.trim();
+        if (!text) continue;
+        const seq = Number.isFinite(node.anchorSeq)
+          ? node.anchorSeq
+          : (node.data && Number.isFinite(node.data.seq) ? node.data.seq : picked.length);
+        picked.push({ role, text, seq });
+      }
+      picked.sort((a, b) => a.seq - b.seq);
+      return picked.map((e) => ({ role: e.role, text: e.text }));
+    }
+
+    /**
+     * 组装尾部窗口文本：从最近一条往回装，直到条数或总长预算用尽。
+     * @param {readonly {role: string, text: string}[]} entries 对话条目
+     * @param {{maxMessages?: number, maxChars?: number, msgChars?: number}} [options]
+     * @returns {{text: string, kept: number, total: number, partsLens: number[]}}
+     */
+    function buildTailWindow(entries, options) {
+      const opts = options || {};
+      const maxMessages = Number.isFinite(opts.maxMessages)
+        ? Math.max(0, Math.min(CHAT_CTX_MAX_MESSAGES, Math.trunc(opts.maxMessages)))
+        : CHAT_CTX_MAX_MESSAGES;
+      const maxChars = Number.isFinite(opts.maxChars) && opts.maxChars > 0 ? opts.maxChars : CHAT_CTX_MAX_CHARS;
+      const msgChars = Number.isFinite(opts.msgChars) && opts.msgChars > 0 ? opts.msgChars : CHAT_CTX_MSG_CHARS;
+      const empty = { text: '', kept: 0, total: 0, partsLens: [] };
+      if (!Array.isArray(entries) || !entries.length || maxMessages <= 0) return empty;
+      const recent = entries.slice(-maxMessages);
+      const parts = [];
+      const partsLens = [];
+      let total = 0;
+      for (let i = recent.length - 1; i >= 0; i -= 1) {
+        const entry = recent[i];
+        const label = ROLE_LABEL[entry.role] || '';
+        // 单条上限含角色标记：正文可用长度 = 上限 - 标记长度
+        const bodyBudget = Math.max(0, msgChars - label.length);
+        const body = entry.text.length > bodyBudget ? entry.text.slice(0, bodyBudget) : entry.text;
+        const line = label + body;
+        if (total + line.length > maxChars) break;
+        parts.unshift(line);
+        partsLens.unshift(line.length);
+        total += line.length;
+      }
+      return { text: parts.join('\n---\n'), kept: parts.length, total, partsLens };
+    }
+    return { CHAT_CTX_MAX_MESSAGES, CHAT_CTX_MAX_CHARS, CHAT_CTX_MSG_CHARS, extractUserText, extractAssistantText, collectChatEntries, buildTailWindow };
+  })();
+  // <<< INLINE:chat-context.js END <<<
+
   /**
-   * 从 DOM 采集对话尾部窗口：editor 向上找会话容器，取最近的几条消息文本。
+   * 从宿主会话节点采集对话尾部窗口。
+   *
+   * 数据来自宿主 Chat 契约（slot 标准 props 递进来的 useChat 快照里的 nodes），
+   * 不再扫宿主 DOM：聊天气泡 class 带哈希、随宿主版本变，扫它既脆又越界。
    * 只读、失败静默返回 ''（上下文只是增强，不该拖垮主流程）；过程写 CTX_DEBUG。
-   * @param {Element|null} editor
+   * @param {object|null} nodeStore 宿主 Chat 节点仓库（ChatNodeStore）
    * @param {number} limit 本次允许携带的消息条数（0 = 不采集；超上限按上限截断）
    */
-  function collectRecentContext(editor, limit) {
+  function collectRecentContext(nodeStore, limit) {
     const maxMessages = Number.isFinite(limit)
       ? Math.max(0, Math.min(CTX_MAX_MESSAGES, Math.trunc(limit)))
       : CTX_MAX_MESSAGES;
-    const dbg = { scopeFound: false, nodesTotal: 0, nodesKept: 0, partsLens: [], error: '', ctxMessages: maxMessages };
+    const dbg = {
+      source: 'contract',
+      scopeFound: true,
+      nodesTotal: 0,
+      nodesKept: 0,
+      partsLens: [],
+      error: '',
+      ctxMessages: maxMessages,
+    };
     CTX_DEBUG = dbg;
     try {
-      if (!editor) { dbg.error = 'no editor'; return ''; }
       if (maxMessages <= 0) { dbg.error = 'ctx disabled by settings'; return ''; }
-      // 真实 DOM（运行时诊断确认）：消息气泡 class 形如 `_bubble_<hash>`（CSS Modules），
-      // Lit/light DOM 混合，且不一定在编辑器所在滚动容器子树内 → 全文档深度遍历
-      // （穿透 open shadowRoot），用 [class*="_bubble_"] 匹配避开哈希变化。
-      const scope = editor.closest('[data-conversation-scroll]');
-      dbg.scopeFound = !!scope;
-      const deep = [];
-      const walk = (root) => {
-        if (!root || deep.length > 400) return;
-        for (const el of root.querySelectorAll('[class*="_bubble_"],.chat-message')) {
-          // 嵌套容器（bubbleWidth 等）可能同时命中，跳过已被外层包含的节点。
-          if (deep.some((d) => d.contains(el))) continue;
-          deep.push(el);
-        }
-        for (const el of root.querySelectorAll('*')) {
-          if (el.shadowRoot) walk(el.shadowRoot);
-        }
-      };
-      walk(document);
-      let nodes = deep;
-      nodes = nodes.filter((n) => {
-        const t = (n.textContent || '').trim();
-        return t.length > 0 && !n.contains(editor);
+      if (!nodeStore || typeof nodeStore.values !== 'function') {
+        dbg.error = 'no chat node store (host chat module unavailable)';
+        return '';
+      }
+      const nodes = nodeStore.values();
+      dbg.nodesTotal = Array.isArray(nodes) ? nodes.length : 0;
+      const entries = PO_CHATCTX.collectChatEntries(nodes);
+      const win = PO_CHATCTX.buildTailWindow(entries, {
+        maxMessages,
+        maxChars: CTX_MAX_CHARS,
+        msgChars: CTX_MSG_CHARS,
       });
-      dbg.nodesTotal = nodes.length;
-      if (!nodes.length) {
-        // 诊断补充：记录候选容器存在性，便于下一轮换选择器。
-        dbg.scopeTag = scope ? scope.tagName + '.' + String(scope.className).slice(0, 60) : '';
-        const probe = [];
-        const walk2 = (root) => {
-          if (!root || probe.length > 30) return;
-          for (const el of root.querySelectorAll('*')) {
-            const c = el.classList && String(el.className);
-            if (c && /message|turn|bubble/i.test(c)) probe.push(c.slice(0, 80));
-            if (el.shadowRoot) walk2(el.shadowRoot);
-          }
-        };
-        walk2(document);
-        dbg.hint = probe.slice(0, 12);
-      }
-      const recent = nodes.slice(-maxMessages);
-      if (!recent.length) { dbg.error = 'no message nodes matched'; return ''; }
-      const parts = [];
-      let total = 0;
-      for (let i = recent.length - 1; i >= 0; i -= 1) {
-        const t = (recent[i].textContent || '').trim().slice(0, CTX_MSG_CHARS);
-        if (total + t.length > CTX_MAX_CHARS) break;
-        parts.unshift(t);
-        total += t.length;
-      }
-      dbg.nodesKept = parts.length;
-      dbg.partsLens = parts.map((p) => p.length);
-      return parts.join('\n---\n');
+      dbg.nodesKept = win.kept;
+      dbg.partsLens = win.partsLens;
+      if (!win.text) { dbg.error = 'no conversation text in chat nodes'; return ''; }
+      return win.text;
     } catch (e) {
       dbg.error = e?.message || String(e);
       return '';
@@ -1657,7 +1761,36 @@ function registerPromptOptimizer(require) {
   // ================================================================
   // 按钮组件
   // ================================================================
-  function EnhanceButton() {
+  /**
+   * 会话节点仓库读取（宿主 Chat 契约）。
+   *
+   * 宿主把 Chat 快照通过槽位标准 props 递进来：useChat(selector) 是
+   * SnapshotSelectorHook<ChatSnapshot>，s.nodes 是身份稳定的节点仓库；
+   * 点击时再读 values() 拿当下最新节点 —— 不用为上下文触发任何重渲染。
+   *
+   * useChat 缺失只可能是宿主没装 chat 业务模块：那种情况走无上下文分支，
+   * 不做 DOM 兜底（宿主聊天 DOM 不属于插件可依赖的范围）。
+   */
+  function EnhanceButtonLive(props) {
+    const nodeStore = props.useChat((s) => s.nodes);
+    return h(EnhanceButtonInner, { ...props, nodeStore });
+  }
+
+  /**
+   * 槽位入口组件。
+   * @param {object} props 宿主槽位 props（含标准 props useChat / sessionId 等）
+   */
+  function EnhanceButton(props) {
+    const useChat = props && typeof props.useChat === 'function' ? props.useChat : null;
+    // 有无 useChat 走不同组件类型：可用性在同一挂载周期内不会翻转，
+    // 拆成两个组件也让各自的 hook 调用序列保持固定。
+    return useChat
+      ? h(EnhanceButtonLive, props)
+      : h(EnhanceButtonInner, { ...props, nodeStore: null });
+  }
+
+  function EnhanceButtonInner(props) {
+    const nodeStore = (props && props.nodeStore) || null;
     const [tick, setTick] = useState(0);
     const [tipMsg, setTipMsg] = useState(null);
     const [tipVisible, setTipVisible] = useState(false);
@@ -1874,7 +2007,7 @@ function registerPromptOptimizer(require) {
       const selection = PO_SETTINGS.resolveSelection(settings, { hostModels: hostModelsCache.list });
       // 尾部窗口：短草稿（< CTX_DRAFT_MIN）才采集最近对话辅助场景推断（成本豁免）
       const context =
-        draft.text.trim().length < CTX_DRAFT_MIN ? collectRecentContext(editor, settings.ctxMessages) : '';
+        draft.text.trim().length < CTX_DRAFT_MIN ? collectRecentContext(nodeStore, settings.ctxMessages) : '';
       let result;
       let usedFallback = false;
       let fallbackReason = '';
@@ -2004,7 +2137,8 @@ function registerPromptOptimizer(require) {
           // thunk：宿主每次投影时重新取值，语言切换后文案自动跟随
           label: () => t('enhance'),
         },
-        () => h(EnhanceButton),
+        // 标准 props（useChat / sessionId …）由宿主按槽位 scope 递进来
+        (props) => h(EnhanceButton, props),
       ));
     },
   };

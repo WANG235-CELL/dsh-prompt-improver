@@ -17,6 +17,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EXPECTED = [
   'LICENSE',
   'README.md',
+  'chat-context.js',
   'client.js',
   'cordis.patch.yml',
   'evaluator.js',

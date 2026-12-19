@@ -10,7 +10,7 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 
 - **一键增强**：composer 输入框右下角按钮，对当前草稿做多轮「优化 → 评分 → 收敛」迭代（阈值默认 0.85，最多 2 轮）
 - **双通道**：优先走宿主 LLM（跟随当前模型 / 指定宿主模型 / 自定义 OpenAI 兼容端点）；宿主不可用时自动降级本地规则引擎并提示
-- **上下文采集**：短草稿自动附带最近 N 条对话（支持 Shadow DOM 气泡、800 字/条、3000 字总预算截断，条数可在设置里调）
+- **上下文采集**：短草稿自动附带最近 N 条对话（取自宿主 Chat 契约的会话节点，800 字/条、3000 字总预算截断，条数可在设置里调）
 - **本地规则引擎**：弱动词替换、冗余词清理、句长拆分、结构化骨架，离线可用
 - **评分面板**：结构 / 冗余 / 清晰度 / 格式 / 长度五维评分，劣化轮自动回退历史最优
 - **撤销**：一键恢复原稿（程序化写入识别，不误伤宿主状态）
@@ -64,7 +64,7 @@ npm test      # 8 个自测套件（含 77 例边界自测）
 
 ```bash
 npm test          # 回归：core / llm / route / templates / context / variants / settings
-node selftest-edge.mjs   # 边界自测 77 例（fake DOM、网络桩、缺陷回归）
+node selftest-edge.mjs   # 边界自测 83 例（宿主契约桩、网络桩、缺陷回归）
 ```
 
 结构：
@@ -75,6 +75,7 @@ client.js         Client 侧：UI 按钮、设置面板、写回/撤销、locale
 optimizer-core.js 本地规则引擎
 evaluator.js      五维评分器
 llm-engine.js     直连 LLM 引擎（自定义端点用）
+chat-context.js   会话尾部窗口抽取（宿主 Chat 契约 → 上下文，纯函数）
 settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
 ```
