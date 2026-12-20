@@ -63,7 +63,7 @@ function registerPromptOptimizer(require) {
     ReactDOM = null;
   }
 
-  const VERSION = 'v1.5.0';
+  const VERSION = 'v1.6.0';
 
   // ================================================================
   // PO_SETTINGS —— 与 settings-core.js 同源的纯函数副本（内联）。
@@ -1445,7 +1445,42 @@ function registerPromptOptimizer(require) {
     restored: '已恢复默认设置',
     tooMany: '自定义模型最多 {n} 个',
     rightClick: '（右键或 Shift+F10 打开设置）',
+    noImprovement: '未找到更好的版本，已保留原文',
   };
+
+  /**
+   * 是否值得把结果写回输入框。
+   *
+   * 宿主判定「没有比原文更好的版本」时 optimized 会等于原文 —— 这时写回等于
+   * 假装增强了（用户看不出任何变化，却以为提示词被优化过）。如实告知即可。
+   * 兜底路径（本地规则引擎）例外：它的产出必然与原文不同。
+   *
+   * @param {string} optimized - 宿主返回的优化文本
+   * @param {string} draft - 用户原文
+   * @param {boolean} usedFallback - 是否走了本地兜底
+   * @returns {boolean}
+   */
+  function shouldWriteBack(optimized, draft, usedFallback) {
+    if (usedFallback) return true;
+    const next = String(optimized ?? '').trim();
+    if (!next) return false;
+    return next !== String(draft ?? '').trim();
+  }
+
+  /**
+   * 选提示文案（优先级从高到低）：本地兜底 > 部分轮次失败 > 缓存命中。
+   * @param {{usedFallback?:boolean, fallbackReason?:string, hostWarning?:string, cached?:boolean}} state
+   * @returns {string|null} 无需提示时返回 null
+   */
+  function pickTip(state) {
+    const s = state || {};
+    if (s.usedFallback) {
+      return s.fallbackReason ? `${t('fallbackLocal')}：${s.fallbackReason}` : t('fallbackLocal');
+    }
+    if (s.hostWarning) return `${t('partialWarn')}：${s.hostWarning}`;
+    if (s.cached) return t('cachedHit');
+    return null;
+  }
 
   // 绑定到宿主 locale service 的翻译函数（未绑定时退化为内置字典）
   let boundTranslate = null;
@@ -2049,6 +2084,11 @@ function registerPromptOptimizer(require) {
         showTip(t('empty'));
         return;
       }
+      // 宿主判定「没有比原文更好的版本」→ 不写回（如实告知，别假装增强过）
+      if (!shouldWriteBack(result.optimized, draft.text, usedFallback)) {
+        showTip(t('noImprovement'));
+        return;
+      }
       // 等待期间用户又改了草稿 → 绝不覆盖他的新输入
       if (!sameDraftText(readDraft(editor).text, draft.text)) {
         showTip(t('draftChanged'));
@@ -2061,13 +2101,8 @@ function registerPromptOptimizer(require) {
       }
       st.setPhase('optimized', draft.text, result.optimized);
       setScore(sc);
-      if (usedFallback) {
-        showTip(fallbackReason ? `${t('fallbackLocal')}：${fallbackReason}` : t('fallbackLocal'));
-      } else if (hostWarning) {
-        showTip(`${t('partialWarn')}：${hostWarning}`);
-      } else if (cached) {
-        showTip(t('cachedHit'));
-      }
+      const tipText = pickTip({ usedFallback, fallbackReason, hostWarning, cached });
+      if (tipText) showTip(tipText);
     };
 
     const icon = phase === 'optimized' ? 'undo' : 'sparkle';

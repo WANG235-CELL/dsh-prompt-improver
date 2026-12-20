@@ -12,7 +12,8 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 - **双通道**：优先走宿主 LLM（跟随当前模型 / 指定宿主模型 / 自定义 OpenAI 兼容端点）；宿主不可用时自动降级本地规则引擎并提示
 - **上下文采集**：短草稿自动附带最近 N 条对话（取自宿主 Chat 契约的会话节点，800 字/条、3000 字总预算截断，条数可在设置里调）
 - **本地规则引擎**：弱动词替换、冗余词清理、句长拆分、结构化骨架，离线可用
-- **评分面板**：结构 / 冗余 / 清晰度 / 格式 / 长度五维评分，劣化轮自动回退历史最优
+- **评分面板**：结构 / 冗余 / 清晰度 / 格式 / 长度五维评分；以**用户原文为基线**，明显更差的改写自动保留原文并如实提示，绝不把劣化稿写回输入框
+- **超时与取消**：整条链路 100s 总预算（多轮共享），外部取消信号直达模型调用；Agent 工具超时 110s，与客户端 120s 等待三级对齐
 - **撤销**：一键恢复原稿（程序化写入识别，不误伤宿主状态）
 - **设置面板**：右键按钮打开——模型选择、上下文条数、自定义模型（Base URL / API Key / 模型 ID，可测连通性）
 - **locale service 接入**：文案经宿主 locale service 注册，语言切换自动跟随
@@ -37,7 +38,7 @@ npm install dsh-prompt-improver
 git clone https://github.com/WANG235-CELL/dsh-prompt-improver.git
 cd dsh-prompt-improver
 npm install   # 无运行时依赖，仅可选
-npm test      # 10 个自测套件（含 83 例边界自测）
+npm test      # 11 个自测套件（含 86 例边界自测）
 ```
 
 ## 使用
@@ -63,7 +64,7 @@ npm test      # 10 个自测套件（含 83 例边界自测）
 ## 开发
 
 ```bash
-npm test          # 回归：core / llm / route / templates / context / variants / settings / edge / drift / perf（10 套件）
+npm test          # 回归：core / llm / route / templates / context / variants / settings / edge / drift / perf / host-engine（11 套件）
 npm run verify    # 发布内容校验（npm pack 白名单 15 个文件）
 ```
 
@@ -80,6 +81,15 @@ chat-context.js   会话尾部窗口抽取（宿主 Chat 契约 → 上下文，
 settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
 ```
+
+## v1.6.0 变更
+
+| 缺口 | 修复 |
+|---|---|
+| 劣化稿被当成优化结果（`bestScore` 从 0 起算，LLM 稿只要 > 0 分就被采纳） | 以原文自评为基线，`selectBestText()` 只采纳不劣于原文的候选；客户端判定「没有更好版本」时不写回并如实提示 |
+| 缓存键不含实际模型（`selection=null` / `follow` 时指纹恒为 `host:\|\|`） | `modelFingerprint()` 解析真实 provider/model 纳入缓存键，换模型不再命中旧缓存 |
+| 无整体时间预算、外部取消传不进模型调用 | 100s 总预算多轮共享（`TOTAL_TIMEOUT_MS`），`combineSignals()` 把外部取消与超时合并后交给 `prepareCall`；工具超时 60s → 110s，与客户端 120s 对齐 |
+| 宿主 `apply()` / 工具契约 / HTTP 路由错误分支零覆盖 | 新增 `selftest-host-engine.mjs`（第 11 套件），并补客户端决策函数与 DICT↔`locale/zh.json` 一致性用例 |
 
 ## License
 

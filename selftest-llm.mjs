@@ -75,4 +75,26 @@ function goodResponse(text) {
   assert.ok(r.errors.length >= 1, '非 200 应记录错误');
 }
 
+// 6) 劣化稿不得被采纳：基线是「原文自己的评分」（与宿主引擎语义对齐）
+{
+  const strong = '你是一位资深工程师。背景：系统已有用户模块。任务：实现登录接口，返回 JSON。约束：符合规范。输出：代码块，分步骤。';
+  const f = mockFetch([goodResponse('随便写点东西')]);
+  const engine = createLLMEngine({ fetchImpl: f, maxIterations: 1 });
+  const r = await engine.optimize(strong);
+  assert.equal(r.optimized, strong, '劣于原文的稿不得被采纳');
+  assert.equal(r.improved, false, '未采纳任何改写时 improved 应为 false');
+  assert.equal(r.errors.length, 0, '劣化不是错误');
+}
+
+// 7) 近乎同分的改写仍应被采纳（1 分以内属噪声，不阻断优化）
+{
+  const strong = '你是一位资深工程师。背景：系统已有用户模块。任务：实现登录接口，返回 JSON。约束：符合规范。输出：代码块，分步骤。';
+  const nearTie = strong.slice(0, -1);
+  const f = mockFetch([goodResponse(nearTie)]);
+  const engine = createLLMEngine({ fetchImpl: f, maxIterations: 1 });
+  const r = await engine.optimize(strong);
+  assert.equal(r.optimized, nearTie, '近乎同分的改写应被采纳');
+  assert.equal(r.improved, true);
+}
+
 console.log('LLM 引擎自测全部通过 ✅');

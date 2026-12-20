@@ -13,6 +13,12 @@ import { LLM_META_PROMPT } from './meta-prompt.js';
 // 「禁止使用【角色】等标签分节」正好相反——同一产品两套相反指令，谁跑到算谁的。
 const META_PROMPT = LLM_META_PROMPT;
 
+/**
+ * 评分容差：候选与原文的评分差小于该值视为「噪声级差异」。
+ * 与宿主引擎（index.js）的 SCORE_TOLERANCE 保持一致。
+ */
+const SCORE_TOLERANCE = 0.01;
+
 export class LLMEngineError extends Error {
   constructor(message, cause) {
     super(message);
@@ -76,7 +82,11 @@ export function createLLMEngine(config = {}) {
     const errors = [];
     let current = originalText;
     let bestText = originalText; // 历史最优文本：劣化轮不得覆盖更优轮
-    let bestScore = 0;
+    // 基线是「原文自己的评分」：原来从 0 起算，只要 LLM 稿 > 0 分就会被采纳，
+    // 哪怕它比原文还差 —— 与宿主引擎（index.js selectBestText）语义对齐。
+    const baseScore = evaluatePrompt(originalText, originalText).total;
+    let bestScore = baseScore;
+    let improved = false;
     let iterations = 0;
 
     for (let i = 0; i < maxIterations; i++) {
@@ -89,9 +99,11 @@ export function createLLMEngine(config = {}) {
       }
 
       const { total } = evaluatePrompt(current, originalText);
-      if (total > bestScore) {
+      // 明显劣于原文 → 不采纳（保护用户原稿）；噪声级差异视为等价
+      if (total >= baseScore - SCORE_TOLERANCE && (!improved || total > bestScore)) {
         bestScore = total;
         bestText = current;
+        improved = true;
       }
 
       if (total >= threshold) {
@@ -104,6 +116,7 @@ export function createLLMEngine(config = {}) {
       iterations,
       score: bestScore,
       errors,
+      improved,
     };
   }
 

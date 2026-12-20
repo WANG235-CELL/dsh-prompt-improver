@@ -222,6 +222,20 @@ const MAX_ITERATIONS = 3;
 const THRESHOLD = 0.85;
 const MAX_TOKENS = 2048;
 const CALL_TIMEOUT_MS = 90_000;
+/**
+ * 整条增强链路的总时间预算（含全部迭代轮次）。
+ *
+ * 原来只有单轮 90s 超时，没有总量约束：长草稿 3 轮最坏 270s，
+ * 而 Agent 工具通道 timeoutMs 只有 60s —— 工具先被宿主掐断，
+ * 后台的 LLM 调用还在空转烧 token。现在给总量封顶 100s，
+ * 工具超时抬到 110s、客户端等待 120s，三级对齐（总量 < 工具 < 客户端）。
+ */
+const TOTAL_TIMEOUT_MS = 100_000;
+/**
+ * 评分容差：候选与原文的评分差小于该值视为「噪声级差异」。
+ * 评估器只有 5 个粗粒度指标，1 分以内的差距不足以判定「改坏了」。
+ */
+const SCORE_TOLERANCE = 0.01;
 /** 自定义模型直连超时（与宿主模型同量级）。 */
 const CUSTOM_TIMEOUT_MS = 90_000;
 /** 连通性测试超时（10s，够短、够用）。 */
@@ -285,17 +299,107 @@ export function hashString(str) {
 
 /**
  * 计算缓存键：文本 + 上下文 + 目标模型（含自定义端点与 key 指纹）。
+ *
  * @param {string} text
  * @param {string} context
  * @param {object|null} selection
+ * @param {string} [fingerprint] - 已解析的模型指纹；缺省时按 selection 推导
  * @returns {string}
  */
-export function cacheKeyFor(text, context, selection) {
-  const sel = selection || {};
-  const modelPart = sel.kind === 'custom' && sel.custom
-    ? `custom:${sel.custom.baseUrl || ''}|${sel.custom.model || ''}|${hashString(sel.custom.apiKey || '')}`
-    : `host:${sel.provider || ''}|${sel.model || ''}`;
+export function cacheKeyFor(text, context, selection, fingerprint) {
+  const modelPart = fingerprint || modelFingerprintForSelection(selection);
   return hashString(`${text}\u0000${context}\u0000${modelPart}`);
+}
+
+/**
+ * 仅按 selection 推导模型指纹（不查宿主）。
+ * selection 为 null、或 follow 但未解析时指纹不完整 —— 调用方应改用 modelFingerprint。
+ * @param {object|null} selection
+ * @returns {string}
+ */
+function modelFingerprintForSelection(selection) {
+  const sel = selection || {};
+  if (sel.kind === 'custom' && sel.custom) {
+    return `custom:${sel.custom.baseUrl || ''}|${sel.custom.model || ''}|${hashString(sel.custom.apiKey || '')}`;
+  }
+  return `host:${sel.provider || ''}|${sel.model || ''}`;
+}
+
+/**
+ * 解析本次实际使用的模型指纹（用于缓存隔离）。
+ *
+ * 为什么需要：原来缓存键只由 selection 推导，而
+ * - Agent 工具通道与 Cordis service 通道传的是 selection=null → 指纹恒为 `host:||`；
+ * - kind='follow'（跟随对话框当前模型）也没解析出真实 provider/model。
+ * 结果：换了模型，5 分钟内仍然命中旧模型的缓存。把真实模型纳入指纹即可隔离。
+ *
+ * @param {object} ctx - 插件上下文（读 agentDefaultModel）
+ * @param {object|null} selection
+ * @returns {string}
+ */
+export function modelFingerprint(ctx, selection) {
+  const sel = selection || {};
+  if (sel.kind === 'custom' && sel.custom) return modelFingerprintForSelection(sel);
+  if (sel.kind === 'host' && sel.provider && sel.model) return modelFingerprintForSelection(sel);
+  const { provider, model } = resolveProviderModel(ctx, sel);
+  return `host:${provider || ''}|${model || ''}`;
+}
+
+/**
+ * 从各轮候选里挑出「值得写回」的那一版。
+ *
+ * 原来 bestScore 从 0 起算：只要 LLM 稿评分 > 0 就会被采纳，
+ * 哪怕它比用户原文还差 —— 「优化」反而把提示词改坏了。
+ * 现在以「原文自己的评分」为基线：明显更差的候选一律不采纳，
+ * 噪声级差异（< 1 分）视为等价并采纳（评估器只有 5 个粗粒度指标）。
+ *
+ * @param {string} originalText - 用户原文（基线）
+ * @param {string[]} candidates - 各轮 LLM 产出（按轮次顺序）
+ * @returns {{ text: string, score: number, improved: boolean }}
+ */
+export function selectBestText(originalText, candidates) {
+  const base = String(originalText ?? '');
+  const baseScore = PO_EVALUATOR.evaluatePrompt(base, base).total;
+  let bestText = base;
+  let bestScore = baseScore;
+  let adopted = false;
+  for (const cand of candidates || []) {
+    const text = String(cand ?? '');
+    if (!text.trim()) continue;
+    const { total } = PO_EVALUATOR.evaluatePrompt(text, base);
+    // 明显劣于原文 → 不采纳（保护用户原稿）
+    if (total < baseScore - SCORE_TOLERANCE) continue;
+    if (!adopted || total > bestScore) {
+      adopted = true;
+      bestScore = total;
+      bestText = text;
+    }
+  }
+  return { text: bestText, score: bestScore, improved: adopted && bestText.trim() !== base.trim() };
+}
+
+/**
+ * 把「外部取消信号」与「超时信号」合成一个。
+ *
+ * 原来模型调用只带 AbortSignal.timeout(90s)：外部取消（工具被宿主掐断、
+ * 页面关闭、用户改主意）传不进去，用户已经放弃后 LLM 还在后台烧满 90s。
+ *
+ * @param {AbortSignal|null|undefined} signal - 外部取消信号
+ * @param {number} ms - 超时毫秒
+ * @returns {AbortSignal|undefined}
+ */
+export function combineSignals(signal, ms) {
+  const hasSignal = typeof AbortSignal !== 'undefined';
+  const timeout = hasSignal && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : null;
+  if (!signal) return timeout || undefined;
+  if (hasSignal && typeof AbortSignal.any === 'function') {
+    try {
+      return AbortSignal.any([signal, timeout].filter(Boolean));
+    } catch {
+      /* 老实现异常 → 退回单信号 */
+    }
+  }
+  return timeout || signal;
 }
 
 /**
@@ -345,20 +449,23 @@ function resolveProviderModel(ctx, selection) {
  * 模型默认跟随 agentDefaultModel.currentSelection()，凭据来自宿主配置。
  * @returns {Promise<string>} 模型输出文本
  */
-async function callLLM(ctx, prompt, signal, selection) {
+async function callLLM(ctx, prompt, signal, selection, budgetMs) {
   const llm = ctx.get?.('llm') || ctx.llm;
   const { provider, model } = resolveProviderModel(ctx, selection);
   if (!llm || !provider || !model) {
     throw new HttpError(502, '没有可用的文本模型（provider=' + String(provider || '无') + ' model=' + String(model || '无') + '）。请到「设置 → 模型」确认付费模型已配置。');
   }
 
+  // 单轮超时不得超过剩余总预算；外部取消信号一并交给宿主模型管道
+  const timeoutMs = Math.max(1000, Math.min(CALL_TIMEOUT_MS, budgetMs || CALL_TIMEOUT_MS));
   let call;
   try {
     call = await llm.prepareCall(
       { provider, model, maxTokens: MAX_TOKENS },
-      AbortSignal.timeout(CALL_TIMEOUT_MS),
+      combineSignals(signal, timeoutMs),
     );
   } catch (err) {
+    if (signal?.aborted) throw new HttpError(499, '模型调用已取消');
     throw new HttpError(502, '模型准备失败：' + (err?.message || String(err)));
   }
 
@@ -376,6 +483,7 @@ async function callLLM(ctx, prompt, signal, selection) {
       }
     }
   } catch (err) {
+    if (signal?.aborted) throw new HttpError(499, '模型调用已取消');
     throw new HttpError(502, '模型调用失败（' + provider + '/' + model + '）：' + (err?.message || String(err)));
   }
   if (!text.trim()) throw new HttpError(502, '模型返回空响应');
@@ -439,13 +547,15 @@ async function readErrorSnippet(res) {
  * @param {{baseUrl:string,apiKey:string,model:string}} custom
  * @returns {Promise<string>} 模型输出文本
  */
-async function callCustomLLM(custom, prompt, signal) {
+async function callCustomLLM(custom, prompt, signal, budgetMs) {
   const endpoint = customEndpoint(custom?.baseUrl);
   if (!endpoint) throw new HttpError(400, '自定义模型缺少 Base URL');
   const model = String(custom?.model ?? '').trim();
   if (!model) throw new HttpError(400, '自定义模型缺少模型 ID');
   const apiKey = String(custom?.apiKey ?? '').trim();
 
+  // 单轮超时不得超过剩余总预算
+  const timeoutMs = Math.max(1000, Math.min(CUSTOM_TIMEOUT_MS, budgetMs || CUSTOM_TIMEOUT_MS));
   let res;
   try {
     res = await fetchWithTimeout(
@@ -466,11 +576,12 @@ async function callCustomLLM(custom, prompt, signal) {
           stream: false,
         }),
       },
-      CUSTOM_TIMEOUT_MS,
+      timeoutMs,
       signal,
     );
   } catch (err) {
-    if (err?.name === 'AbortError') throw new HttpError(504, '自定义模型调用超时（' + CUSTOM_TIMEOUT_MS / 1000 + 's）');
+    if (signal?.aborted) throw new HttpError(499, '自定义模型调用已取消');
+    if (err?.name === 'AbortError') throw new HttpError(504, '自定义模型调用超时（' + timeoutMs / 1000 + 's）');
     throw new HttpError(502, '自定义模型连接失败：' + (err?.message || String(err)));
   }
 
@@ -494,11 +605,11 @@ async function callCustomLLM(custom, prompt, signal) {
  * 按 selection 分派到宿主模型或自定义模型。
  * @param {object|null} selection - {kind:'follow'|'host'|'custom', ...}
  */
-async function callSelected(ctx, prompt, signal, selection) {
+async function callSelected(ctx, prompt, signal, selection, budgetMs) {
   if (selection && selection.kind === 'custom' && selection.custom) {
-    return callCustomLLM(selection.custom, prompt, signal);
+    return callCustomLLM(selection.custom, prompt, signal, budgetMs);
   }
-  return callLLM(ctx, prompt, signal, selection);
+  return callLLM(ctx, prompt, signal, selection, budgetMs);
 }
 
 /**
@@ -508,32 +619,36 @@ async function callSelected(ctx, prompt, signal, selection) {
  */
 async function iterativeOptimize(ctx, originalText, signal, context, selection) {
   const errors = [];
+  const candidates = [];
   let current = originalText;
-  let bestScore = 0;
-  let bestText = originalText;
   let iterations = 0;
 
   // 尾部窗口上下文只在首轮参与场景推断；后续轮次是对草稿自身的收敛优化
   const firstInput = buildContextPrompt(originalText, context);
   const budget = iterationBudget(originalText);
+  // 整体时间预算：多轮共享同一个 deadline，避免长草稿把工具/客户端超时先耗尽
+  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
   for (let i = 0; i < budget; i++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      errors.push('增强超时：整体时间预算 ' + TOTAL_TIMEOUT_MS / 1000 + 's 已用尽');
+      break;
+    }
     iterations += 1;
     try {
-      current = await callSelected(ctx, i === 0 ? firstInput : current, signal, selection);
+      current = await callSelected(ctx, i === 0 ? firstInput : current, signal, selection, remaining);
     } catch (e) {
       errors.push(String(e?.message || e));
       break;
     }
+    candidates.push(current);
     const { total } = PO_EVALUATOR.evaluatePrompt(current, originalText);
-    // best-tracking：劣化轮不得覆盖更优轮（与 llm-engine.js 的引擎语义对齐）
-    if (total > bestScore) {
-      bestScore = total;
-      bestText = current;
-    }
     if (total >= THRESHOLD) break;
   }
 
-  return { optimized: bestText, score: bestScore, iterations, errors };
+  // 以「原文自己的评分」为基线择优：明显更差的稿不采纳（见 selectBestText）
+  const best = selectBestText(originalText, candidates);
+  return { optimized: best.text, score: best.score, iterations, errors, improved: best.improved };
 }
 
 /**
@@ -547,7 +662,8 @@ async function iterativeOptimize(ctx, originalText, signal, context, selection) 
  * @returns {Promise<{ optimized:string, score:number, iterations:number, errors:string[], cached:boolean }>}
  */
 async function optimizeWithCache(ctx, text, context, selection, signal) {
-  const key = cacheKeyFor(text, context, selection);
+  // 缓存键纳入「本次实际使用的模型」：换模型后不再命中旧模型的缓存
+  const key = cacheKeyFor(text, context, selection, modelFingerprint(ctx, selection));
   const hit = readCache(key);
   if (hit) return { ...hit, cached: true };
   const result = await iterativeOptimize(ctx, text, signal, context, selection);
@@ -737,6 +853,7 @@ function buildEnhanceTool(ctx) {
           score: { type: 'number' },
           iterations: { type: 'integer' },
           errors: { type: 'array', items: { type: 'string' } },
+          improved: { type: 'boolean', description: '是否真的产出了优于原文的版本；false = 保留原文' },
         },
         required: ['optimized', 'score', 'iterations', 'errors'],
       },
@@ -744,13 +861,16 @@ function buildEnhanceTool(ctx) {
         {
           type: 'text',
           text:
-            `提示词优化完成（迭代 ${value.iterations} 轮，评分 ${Math.round(value.score * 100)}%）。\n` +
+            (value.improved === false
+              ? '提示词优化完成，但没有找到优于原文的版本，已保留原文。\n'
+              : `提示词优化完成（迭代 ${value.iterations} 轮，评分 ${Math.round(value.score * 100)}%）。\n`) +
             (value.errors.length ? `警告：${value.errors.join('；')}\n` : '') +
             '优化后文本：\n' + value.optimized,
         },
       ],
     },
-    timeoutMs: 60_000,
+    // 必须大于宿主侧总时间预算（100s），否则工具先被掐断、LLM 还在后台空转
+    timeoutMs: 110_000,
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const text = String(args?.text ?? '').trim();
@@ -763,6 +883,7 @@ function buildEnhanceTool(ctx) {
         score: result.score,
         iterations: result.iterations,
         errors: result.errors,
+        improved: result.improved,
       };
     },
   };

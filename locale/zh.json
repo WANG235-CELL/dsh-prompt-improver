@@ -9,12 +9,15 @@
   "empty": "先写点内容",
   "score": "评分",
   "loading": "优化中…",
-  "writeFail": "写入失败",
+  "writeFail": "写入失败，已保留原稿",
+  "undoConflict": "内容已被修改，原稿未覆盖",
+  "draftChanged": "等待期间草稿有改动，本次结果未写入",
+  "noImprovement": "未找到更好的版本，已保留原文",
   "fallbackLocal": "LLM 不可用，已用本地规则优化",
   "hostError": "宿主返回错误",
   "partialWarn": "部分轮次失败，已保留上一轮结果",
   "cachedHit": "命中缓存（5 分钟内同一草稿）",
-  "hint": "右键此按钮可打开设置（模型 / 上下文条数）",
+  "hint": "右键或 Shift+F10 可打开设置（模型 / 上下文条数）",
   "settings": "提示词优化器设置",
   "close": "关闭设置",
   "modelLabel": "优化模型",
@@ -50,5 +53,5 @@
   "testFail": "测试失败：{error}",
   "restored": "已恢复默认设置",
   "tooMany": "自定义模型最多 {n} 个",
-  "rightClick": "（右键打开设置）"
+  "rightClick": "（右键或 Shift+F10 打开设置）"
 }

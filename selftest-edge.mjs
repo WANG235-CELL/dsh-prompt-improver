@@ -107,7 +107,7 @@ function loadClientModule({ doc = makeDoc(), raf } = {}) {
   if (!src.includes(CLIENT_ANCHOR)) throw new Error('client.js 注入锚点未找到');
   const patched = src.replace(
     CLIENT_ANCHOR,
-    "  function __internals() { return { collectRecentContext, findEditor, readDraft, writeBack, armProgrammaticWrite, isProgrammaticInput, storeFor, poStores, poStateListeners, sameDraftText, draftSignature, ensureStyles, enhanceViaHost, fetchHostModels, testCustomModel, describeSelection, t, DICT, LOCALE_NS, setupLocale }; }\n  return {\n    __internals,\n    inject: ['slots'],",
+    "  function __internals() { return { collectRecentContext, findEditor, readDraft, writeBack, armProgrammaticWrite, isProgrammaticInput, storeFor, poStores, poStateListeners, sameDraftText, draftSignature, ensureStyles, enhanceViaHost, fetchHostModels, testCustomModel, describeSelection, shouldWriteBack, pickTip, t, DICT, LOCALE_NS, setupLocale }; }\n  return {\n    __internals,\n    inject: ['slots'],",
   );
   let captured = null;
   const fakeWindow = { __ModuleLoader__: { load: (spec) => { captured = spec; } } };
@@ -1044,6 +1044,43 @@ await t('F13 buildContextPrompt：空 context / 空 original', async () => {
   assert.equal(typeof r2, 'string');
   const r3 = buildContextPrompt('', '');
   assert.equal(typeof r3, 'string');
+});
+
+// ---- G 系列：客户端「没有更好版本就不写回」与文案一致性 ----
+await t('G1 shouldWriteBack：宿主说没有更好版本 → 不写回', async () => {
+  const { shouldWriteBack } = loadClientModule();
+  assert.equal(shouldWriteBack('原文', '原文', false), false, '与原文相同不得写回');
+  assert.equal(shouldWriteBack('改写稿', '原文', false), true, '有实质改动应写回');
+  assert.equal(shouldWriteBack('', '原文', false), false, '空结果不得写回');
+  assert.equal(shouldWriteBack('原文', '原文', true), true, '本地兜底路径例外（产出必然与原文不同）');
+  assert.equal(shouldWriteBack('  改写稿  ', '原文', false), true, '首尾空白不算差异');
+  assert.equal(shouldWriteBack(null, '原文', false), false, '空值不得写回');
+});
+
+await t('G2 pickTip：兜底 > 部分失败 > 缓存命中 的优先级', async () => {
+  const { pickTip, DICT } = loadClientModule();
+  assert.equal(
+    pickTip({ usedFallback: true, fallbackReason: '连接失败', hostWarning: 'x', cached: true }),
+    `${DICT.fallbackLocal}：连接失败`,
+    '本地兜底优先级最高',
+  );
+  assert.equal(
+    pickTip({ usedFallback: false, hostWarning: '第2轮失败', cached: true }),
+    `${DICT.partialWarn}：第2轮失败`,
+    '部分轮次失败次之',
+  );
+  assert.equal(pickTip({ usedFallback: false, hostWarning: '', cached: true }), DICT.cachedHit, '缓存命中最低');
+  assert.equal(pickTip({}), null, '无情况不弹提示');
+});
+
+await t('G3 DICT 与 locale/zh.json 键值一致（防止文案漂移）', async () => {
+  const { DICT } = loadClientModule();
+  const zh = JSON.parse(readFileSync(path.join(dir, 'locale', 'zh.json'), 'utf8'));
+  const missing = Object.keys(DICT).filter((k) => !(k in zh));
+  assert.deepEqual(missing, [], `zh.json 缺少 DICT 键：${missing.join(',')}`);
+  const diff = Object.keys(DICT).filter((k) => k in zh && zh[k] !== DICT[k]);
+  assert.deepEqual(diff, [], `zh.json 与 DICT 文案不一致：${diff.join(',')}`);
+  assert.ok('noImprovement' in DICT, '应有「没有更好版本」文案');
 });
 
 // 清理临时 patch 文件
