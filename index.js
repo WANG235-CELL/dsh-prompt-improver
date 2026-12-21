@@ -156,7 +156,43 @@ const PO_EVALUATOR = (() => {
       metrics: m,
     };
   }
-  return { METRIC_WEIGHTS, evaluatePrompt };
+
+  /**
+   * 评分噪声容差：0.01 以内的分差视为「打平」。
+   *
+   * 为什么需要容差：评分的输入是文本，LLM 改写一个标点就可能带来 ±0.005 的抖动；
+   * 没有容差的话「等价改写」会被随机判成劣化，用户的原稿被无谓地丢掉。
+   */
+  const SCORE_TOLERANCE = 0.01;
+
+  /**
+   * 择优的唯一事实来源：候选稿与原文基线比，判定「值不值得写回」。
+   *
+   * 为什么要统一到一处：宿主迭代引擎（index.js）、直连 LLM 引擎（llm-engine.js）
+   * 与客户端兜底路径三处各写一份阈值/基线逻辑，早晚会出现口径漂移
+   * （一个说「不劣于原文」，另一个说「必须严格更高」）。
+   *
+   * 基线取「原文自评」：evaluatePrompt(original, original)。total。
+   * 这是自洽的 —— 用同一把尺子量原文和候选稿。
+   *
+   * @param {string} candidateText 候选稿
+   * @param {string} original 用户原文
+   * @param {number} [tolerance] 容差，默认 SCORE_TOLERANCE
+   * @returns {{base: number, score: number, delta: number, acceptable: boolean}}
+   */
+  function compareToBaseline(candidateText, originalText, tolerance = SCORE_TOLERANCE) {
+    const base = evaluatePrompt(originalText, originalText).total;
+    const score = evaluatePrompt(candidateText, originalText).total;
+    const delta = Math.round((score - base) * 10000) / 10000;
+    const tol = Number.isFinite(tolerance) ? tolerance : SCORE_TOLERANCE;
+    return {
+      base,
+      score,
+      delta,
+      acceptable: score >= base - tol,
+    };
+  }
+  return { METRIC_WEIGHTS, evaluatePrompt, SCORE_TOLERANCE, compareToBaseline };
 })();
 // <<< INLINE:evaluator.js END <<<
 
@@ -234,8 +270,9 @@ const TOTAL_TIMEOUT_MS = 100_000;
 /**
  * 评分容差：候选与原文的评分差小于该值视为「噪声级差异」。
  * 评估器只有 5 个粗粒度指标，1 分以内的差距不足以判定「改坏了」。
+ * 取值来自评估器本身（唯一事实来源），三处择优逻辑共用同一把尺子。
  */
-const SCORE_TOLERANCE = 0.01;
+const SCORE_TOLERANCE = PO_EVALUATOR.SCORE_TOLERANCE;
 /** 自定义模型直连超时（与宿主模型同量级）。 */
 const CUSTOM_TIMEOUT_MS = 90_000;
 /** 连通性测试超时（10s，够短、够用）。 */
@@ -366,12 +403,13 @@ export function selectBestText(originalText, candidates) {
   for (const cand of candidates || []) {
     const text = String(cand ?? '');
     if (!text.trim()) continue;
-    const { total } = PO_EVALUATOR.evaluatePrompt(text, base);
+    // 择优口径统一走评估器的 compareToBaseline（基线、容差只有一处定义）
+    const cmp = PO_EVALUATOR.compareToBaseline(text, base, SCORE_TOLERANCE);
     // 明显劣于原文 → 不采纳（保护用户原稿）
-    if (total < baseScore - SCORE_TOLERANCE) continue;
-    if (!adopted || total > bestScore) {
+    if (!cmp.acceptable) continue;
+    if (!adopted || cmp.score > bestScore) {
       adopted = true;
-      bestScore = total;
+      bestScore = cmp.score;
       bestText = text;
     }
   }

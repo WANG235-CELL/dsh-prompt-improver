@@ -65,7 +65,7 @@ npm test      # 11 个自测套件（含 94 例边界自测）
 ## 开发
 
 ```bash
-npm test          # 回归：core / llm / route / templates / context / variants / settings / edge / drift / perf / host-engine（11 套件）
+npm test          # 回归：core / evaluator / llm / route / templates / context / variants / settings / edge / drift / perf / host-engine（12 套件）
 npm run verify    # 发布内容校验（npm pack 白名单 15 个文件）
 ```
 
@@ -75,13 +75,24 @@ npm run verify    # 发布内容校验（npm pack 白名单 15 个文件）
 index.js          Host 侧：迭代收敛编排 + LLM 通道（宿主/自定义）
 client.js         Client 侧：UI 按钮、设置面板、写回/撤销、locale
 optimizer-core.js 本地规则引擎
-evaluator.js      五维评分器
+evaluator.js      五维评分器 + compareToBaseline（择优口径唯一来源）
 llm-engine.js     直连 LLM 引擎（自定义端点用）
 meta-prompt.js    优化指令模板（提示词工程规则，供迭代收敛使用）
 chat-context.js   会话尾部窗口抽取（宿主 Chat 契约 → 上下文，纯函数）
 settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
 ```
+
+## v1.8.0 变更
+
+| 缺口 | 修复 |
+|---|---|
+| 客户端兜底路径的结果**无条件写回**：`shouldWriteBack(optimized, draft, usedFallback)` 首行 `if (usedFallback) return true;` —— 宿主通道一失败，本地规则产出的劣化稿直接覆盖用户输入框（实测中等质量草稿 Δ分 −0.099） | 兜底也过「不劣于原文」门槛：`decideFallback()` 用 `PO_EVALUATOR.compareToBaseline` 裁决，明显劣于原文就保留原稿、如实提示（含第一条改进建议），绝不写回劣化稿 |
+| 三条择优路径各写一份阈值/基线逻辑，口径迟早漂移 | 收敛到 `evaluator.js` 的 `compareToBaseline(candidate, original, tolerance)` + `SCORE_TOLERANCE`；宿主迭代引擎、直连 LLM 引擎、客户端兜底全部调用它，`selftest-drift.mjs` D6 守卫（禁止各自写死阈值） |
+| 评分器本身零测试 | 新增 `selftest-evaluator.mjs`（第 12 套件，11 条用例）：基线自洽、容差内打平、明显劣化拒绝、自定义/非法容差 |
+| 兜底沿用宿主通道的「没有更好版本」文案，语义错位 | 区分「本地规则没有改动你的草稿」与「本地规则未产出更好的版本，已保留原文」两条文案（DICT ↔ `locale/zh.json` 一致性守卫覆盖） |
+
+> 风格差异说明：LLM 通道遵循生产 meta-prompt（**禁止**注入【角色】等标签分节），本地兜底引擎保留结构骨架补全规则（会追加【角色】/【背景】等占位节）。两者由同一把评分尺子裁决，但产出风格不同 —— LLM 可用时以 LLM 通道为准。
 
 ## v1.7.0 变更
 

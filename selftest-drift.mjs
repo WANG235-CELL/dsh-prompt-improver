@@ -82,6 +82,30 @@ await t('D5 共享模块本身能被 Node 直接加载（生成物不是唯一�
   );
 });
 
+await t('D6 三条择优路径共用同一把尺子（不各自写死阈值）', async () => {
+  const indexSrc = readFileSync(path.join(dir, 'index.js'), 'utf8');
+  const clientSrc = readFileSync(path.join(dir, 'client.js'), 'utf8');
+  const llmSrc = readFileSync(path.join(dir, 'llm-engine.js'), 'utf8');
+
+  // 宿主迭代引擎与客户端兜底：走内联 evaluator 的 compareToBaseline
+  assert.ok(indexSrc.includes('PO_EVALUATOR.compareToBaseline'), 'index.js 必须走 PO_EVALUATOR.compareToBaseline');
+  assert.ok(clientSrc.includes('PO_EVALUATOR.compareToBaseline'), 'client.js 必须走 PO_EVALUATOR.compareToBaseline');
+
+  // 直连 LLM 引擎：模块级 import，且不再自带阈值常量
+  assert.ok(
+    /import\s*\{[^}]*compareToBaseline[^}]*\}\s*from\s*'\.\/evaluator\.js'/.test(llmSrc),
+    'llm-engine.js 必须从 evaluator.js 导入 compareToBaseline',
+  );
+  assert.ok(
+    !/const\s+SCORE_TOLERANCE\s*=\s*0\.01/.test(llmSrc),
+    'llm-engine.js 不得自带阈值常量（应由 evaluator.js 统一提供）',
+  );
+  assert.ok(
+    /compareToBaseline\(/.test(llmSrc),
+    'llm-engine.js 必须用 compareToBaseline 做择优判定',
+  );
+});
+
 if (failures.length) {
   console.error(`漂移守卫自测：${pass} 通过 / ${failures.length} 失败`);
   failures.forEach((f) => console.error(' ✗ ' + f));

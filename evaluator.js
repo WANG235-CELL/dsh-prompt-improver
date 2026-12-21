@@ -100,3 +100,40 @@ export function evaluatePrompt(optimized, original = '') {
     metrics: m,
   };
 }
+
+/**
+ * 评分噪声容差：0.01 以内的分差视为「打平」。
+ *
+ * 为什么需要容差：评分的输入是文本，LLM 改写一个标点就可能带来 ±0.005 的抖动；
+ * 没有容差的话「等价改写」会被随机判成劣化，用户的原稿被无谓地丢掉。
+ */
+export const SCORE_TOLERANCE = 0.01;
+
+/**
+ * 择优的唯一事实来源：候选稿与原文基线比，判定「值不值得写回」。
+ *
+ * 为什么要统一到一处：宿主迭代引擎（index.js）、直连 LLM 引擎（llm-engine.js）
+ * 与客户端兜底路径三处各写一份阈值/基线逻辑，早晚会出现口径漂移
+ * （一个说「不劣于原文」，另一个说「必须严格更高」）。
+ *
+ * 基线取「原文自评」：evaluatePrompt(original, original)。total。
+ * 这是自洽的 —— 用同一把尺子量原文和候选稿。
+ *
+ * @param {string} candidateText 候选稿
+ * @param {string} original 用户原文
+ * @param {number} [tolerance] 容差，默认 SCORE_TOLERANCE
+ * @returns {{base: number, score: number, delta: number, acceptable: boolean}}
+ */
+export function compareToBaseline(candidateText, originalText, tolerance = SCORE_TOLERANCE) {
+  const base = evaluatePrompt(originalText, originalText).total;
+  const score = evaluatePrompt(candidateText, originalText).total;
+  const delta = Math.round((score - base) * 10000) / 10000;
+  const tol = Number.isFinite(tolerance) ? tolerance : SCORE_TOLERANCE;
+  return {
+    base,
+    score,
+    delta,
+    acceptable: score >= base - tol,
+  };
+}
+

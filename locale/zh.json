@@ -14,6 +14,8 @@
   "draftChanged": "等待期间草稿有改动，本次结果未写入",
   "noImprovement": "未找到更好的版本，已保留原文",
   "fallbackLocal": "LLM 不可用，已用本地规则优化",
+  "fallbackNoChange": "本地规则没有改动你的草稿",
+  "fallbackWorse": "本地规则未产出更好的版本，已保留原文",
   "hostError": "宿主返回错误",
   "partialWarn": "部分轮次失败，已保留上一轮结果",
   "cachedHit": "命中缓存（5 分钟内同一草稿）",

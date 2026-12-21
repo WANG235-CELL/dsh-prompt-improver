@@ -147,7 +147,7 @@ function loadClientModule({ doc = makeDoc(), raf, react } = {}) {
   if (!src.includes(CLIENT_ANCHOR)) throw new Error('client.js 注入锚点未找到');
   const patched = src.replace(
     CLIENT_ANCHOR,
-    "  function __internals() { return { collectRecentContext, findEditor, readDraft, writeBack, armProgrammaticWrite, isProgrammaticInput, storeFor, poStores, poStateListeners, sameDraftText, draftSignature, ensureStyles, enhanceViaHost, fetchHostModels, testCustomModel, describeSelection, shouldWriteBack, pickTip, useContractDraftPort, shouldResetOptimizedPhase, pickButtonVariant, t, DICT, LOCALE_NS, setupLocale }; }\n  return {\n    __internals,\n    inject: ['slots'],",
+    "  function __internals() { return { collectRecentContext, findEditor, readDraft, writeBack, armProgrammaticWrite, isProgrammaticInput, storeFor, poStores, poStateListeners, sameDraftText, draftSignature, ensureStyles, enhanceViaHost, fetchHostModels, testCustomModel, describeSelection, shouldWriteBack, pickTip, decideFallback, useContractDraftPort, shouldResetOptimizedPhase, pickButtonVariant, t, DICT, LOCALE_NS, setupLocale }; }\n  return {\n    __internals,\n    inject: ['slots'],",
   );
   let captured = null;
   const fakeWindow = { __ModuleLoader__: { load: (spec) => { captured = spec; } } };
@@ -1234,6 +1234,34 @@ await t('G2 pickTip：兜底 > 部分失败 > 缓存命中 的优先级', async 
   assert.equal(pickTip({}), null, '无情况不弹提示');
 });
 
+await t('G4 decideFallback：兜底稿也必须过「不劣于原文」门槛', async () => {
+  const { decideFallback } = loadClientModule();
+  const STRONG = '你是一位资深工程师。背景：系统已有用户模块。任务：实现登录接口，返回 JSON。约束：符合规范。输出：代码块，分步骤。';
+  const WEAK = '帮我写个登录接口';
+
+  // 1) 与原文相同 → 不写回
+  const same = decideFallback(WEAK, WEAK);
+  assert.equal(same.writeBack, false, '与原文相同不得写回');
+  assert.equal(same.reason, 'noChange', '应判定为 noChange');
+
+  // 2) 明显劣于原文 → 不写回（这正是 v1.8.0 修的漏洞：兜底稿无条件写回）
+  const WORSE = '你是一位资深工程师。背景：系统已有用户模块。任务：实现登录接口，返回 JSON。约束：符合规范。输出：代码块，分步骤。';
+  const worse = decideFallback(`${WORSE}\n${WORSE}\n${WORSE}`, WORSE); // 复读三遍：冗余+超长
+  assert.equal(worse.writeBack, false, '劣于原文的兜底稿不得写回');
+  assert.equal(worse.reason, 'worse', '应判定为 worse');
+
+  // 3) 优于原文 → 写回
+  const MEDIUM = '请帮我分析一下这个季度的销售数据，看看趋势。';
+  const better = decideFallback('【角色】数据分析师\n【任务】分析本季度销售数据趋势，输出表格。', MEDIUM);
+  assert.equal(better.writeBack, true, '优于原文应写回');
+  assert.equal(better.reason, 'better', '应判定为 better');
+
+  // 4) 噪声级差异（±0.01 内）视为可接受
+  const near = decideFallback(STRONG + '。', STRONG);
+  assert.equal(near.writeBack, true, '噪声级差异不应判成劣化');
+  assert.equal(typeof near.score, 'number', '必须给出分数');
+});
+
 await t('G3 DICT 与 locale/zh.json 键值一致（防止文案漂移）', async () => {
   const { DICT } = loadClientModule();
   const zh = JSON.parse(readFileSync(path.join(dir, 'locale', 'zh.json'), 'utf8'));
@@ -1242,6 +1270,8 @@ await t('G3 DICT 与 locale/zh.json 键值一致（防止文案漂移）', async
   const diff = Object.keys(DICT).filter((k) => k in zh && zh[k] !== DICT[k]);
   assert.deepEqual(diff, [], `zh.json 与 DICT 文案不一致：${diff.join(',')}`);
   assert.ok('noImprovement' in DICT, '应有「没有更好版本」文案');
+  assert.ok('fallbackNoChange' in DICT, '应有「本地规则未改动草稿」文案');
+  assert.ok('fallbackWorse' in DICT, '应有「本地规则未产出更好版本」文案');
 });
 
 // 清理临时 patch 文件

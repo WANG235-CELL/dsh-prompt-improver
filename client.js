@@ -6,6 +6,9 @@
  * - 草稿通道（v1.7.0）：优先走宿主契约 —— 读 useInput(s => s.draft)、
  *   写 inputActions.setDraft(text)（宿主负责历史合并、光标落点、段落切分，
  *   不会被编辑器状态还原）；契约不可用时才退到 DOM 兜底路径。
+ * - 兜底口径（v1.8.0）：本地规则引擎的结果也要过「不劣于原文」这道门槛
+ *   （decideFallback → PO_EVALUATOR.compareToBaseline），与宿主迭代引擎、
+ *   直连 LLM 引擎同一把尺子；劣于原文就保留原稿并如实告知，绝不写回劣化稿。
  * - 交互：
  *   · 空闲态 ✦（tooltip「增强提示词」）→ 点击：读草稿 → LLM 优化（模型跟随对话框选择）
  *     → 备份原文 → 原地替换 → 按钮切 ↺（tooltip「撤销优化，恢复原稿」）+ 显示评分。
@@ -65,7 +68,7 @@ function registerPromptOptimizer(require) {
     ReactDOM = null;
   }
 
-  const VERSION = 'v1.7.0';
+  const VERSION = 'v1.8.0';
 
   // ================================================================
   // PO_SETTINGS —— 与 settings-core.js 同源的纯函数副本（内联）。
@@ -912,7 +915,43 @@ function registerPromptOptimizer(require) {
         metrics: m,
       };
     }
-    return { METRIC_WEIGHTS, evaluatePrompt };
+
+    /**
+     * 评分噪声容差：0.01 以内的分差视为「打平」。
+     *
+     * 为什么需要容差：评分的输入是文本，LLM 改写一个标点就可能带来 ±0.005 的抖动；
+     * 没有容差的话「等价改写」会被随机判成劣化，用户的原稿被无谓地丢掉。
+     */
+    const SCORE_TOLERANCE = 0.01;
+
+    /**
+     * 择优的唯一事实来源：候选稿与原文基线比，判定「值不值得写回」。
+     *
+     * 为什么要统一到一处：宿主迭代引擎（index.js）、直连 LLM 引擎（llm-engine.js）
+     * 与客户端兜底路径三处各写一份阈值/基线逻辑，早晚会出现口径漂移
+     * （一个说「不劣于原文」，另一个说「必须严格更高」）。
+     *
+     * 基线取「原文自评」：evaluatePrompt(original, original)。total。
+     * 这是自洽的 —— 用同一把尺子量原文和候选稿。
+     *
+     * @param {string} candidateText 候选稿
+     * @param {string} original 用户原文
+     * @param {number} [tolerance] 容差，默认 SCORE_TOLERANCE
+     * @returns {{base: number, score: number, delta: number, acceptable: boolean}}
+     */
+    function compareToBaseline(candidateText, originalText, tolerance = SCORE_TOLERANCE) {
+      const base = evaluatePrompt(originalText, originalText).total;
+      const score = evaluatePrompt(candidateText, originalText).total;
+      const delta = Math.round((score - base) * 10000) / 10000;
+      const tol = Number.isFinite(tolerance) ? tolerance : SCORE_TOLERANCE;
+      return {
+        base,
+        score,
+        delta,
+        acceptable: score >= base - tol,
+      };
+    }
+    return { METRIC_WEIGHTS, evaluatePrompt, SCORE_TOLERANCE, compareToBaseline };
   })();
   // <<< INLINE:evaluator.js END <<<
 
@@ -1496,6 +1535,8 @@ function registerPromptOptimizer(require) {
     undoConflict: '内容已被修改，原稿未覆盖',
     draftChanged: '等待期间草稿有改动，本次结果未写入',
     fallbackLocal: 'LLM 不可用，已用本地规则优化',
+    fallbackNoChange: '本地规则没有改动你的草稿',
+    fallbackWorse: '本地规则未产出更好的版本，已保留原文',
     hostError: '宿主返回错误',
     partialWarn: '部分轮次失败，已保留上一轮结果',
     cachedHit: '命中缓存（5 分钟内同一草稿）',
@@ -1559,6 +1600,31 @@ function registerPromptOptimizer(require) {
   }
 
   /**
+   * 本地兜底的结果裁决（纯函数）。
+   *
+   * 兜底也必须过「不劣于原文」这道门槛：本地规则引擎对本来就写得好的提示词
+   * 反而会拉低评分（例：给完整提示词再补一段占位骨架，冗余与长度两项都掉分），
+   * 这种改写写回用户输入框就是净损失。
+   *
+   * 口径与宿主迭代引擎（index.js selectBestText）、直连 LLM 引擎
+   * （llm-engine.js optimize）完全一致：同一把尺子 = evaluatePrompt.compareToBaseline。
+   *
+   * @param {string} localOptimized 本地规则引擎产出的文本
+   * @param {string} original 用户原文
+   * @returns {{writeBack: boolean, score: number, reason: 'better'|'noChange'|'worse'}}
+   */
+  function decideFallback(localOptimized, original) {
+    const cmp = PO_EVALUATOR.compareToBaseline(localOptimized, original);
+    if (sameDraftText(localOptimized, original)) {
+      return { writeBack: false, score: cmp.base, reason: 'noChange' };
+    }
+    if (!cmp.acceptable) {
+      return { writeBack: false, score: cmp.base, reason: 'worse' };
+    }
+    return { writeBack: true, score: cmp.score, reason: 'better' };
+  }
+
+  /**
    * 选提示文案（优先级从高到低）：本地兜底 > 部分轮次失败 > 缓存命中。
    * @param {{usedFallback?:boolean, fallbackReason?:string, hostWarning?:string, cached?:boolean}} state
    * @returns {string|null} 无需提示时返回 null
@@ -1566,7 +1632,8 @@ function registerPromptOptimizer(require) {
   function pickTip(state) {
     const s = state || {};
     if (s.usedFallback) {
-      return s.fallbackReason ? `${t('fallbackLocal')}：${s.fallbackReason}` : t('fallbackLocal');
+      if (s.fallbackReason) return `${t('fallbackLocal')}：${s.fallbackReason}`;
+      return t('fallbackLocal');
     }
     if (s.hostWarning) return `${t('partialWarn')}：${s.hostWarning}`;
     if (s.cached) return t('cachedHit');
@@ -2209,6 +2276,8 @@ function registerPromptOptimizer(require) {
       let result;
       let usedFallback = false;
       let fallbackReason = '';
+      let fallbackVerdict = '';
+      let fallbackHint = '';
       let hostWarning = '';
       let cached = false;
       try {
@@ -2232,10 +2301,23 @@ function registerPromptOptimizer(require) {
         if (mySeq !== enhanceSeq || (e && e.name === 'AbortError')) return;
         // 宿主通道失败 → 本地规则兜底；把真实原因带到提示里，用户才知道为什么降级
         usedFallback = true;
-        result = PO_ENGINE.optimize(draftText);
         const msg = String((e && e.message) || e || '').trim();
         fallbackReason = msg.slice(0, 80);
-        result.errors = (result.errors || []).concat(msg);
+        const local = PO_ENGINE.optimize(draftText);
+        // 兜底也要过「不劣于原文」这道门槛：本地规则可能把好提示词改坏
+        const decision = decideFallback(local.optimized, draftText);
+        result = {
+          optimized: decision.writeBack ? local.optimized : draftText,
+          score: decision.score,
+          iterations: 0,
+          errors: [msg],
+        };
+        fallbackVerdict = decision.writeBack ? '' : decision.reason;
+        // 纯提示型规则（before=null）的第一条：保留原文时告诉用户「差在哪」
+        const hint = (local.changes || []).find((c) => c && c.before === null && c.why);
+        fallbackHint = hint
+          ? String(hint.why).replace(/\s+/g, ' ').slice(0, 28).replace(/[（(「【,，、:：]$/, '')
+          : '';
       }
       if (mySeq !== enhanceSeq) return;
       if (myController === enhanceController) enhanceController = null;
@@ -2243,6 +2325,15 @@ function registerPromptOptimizer(require) {
       setLoading(false);
       if (!result.optimized) {
         showTip(t('empty'));
+        return;
+      }
+      // 兜底没产出更好版本 → 保留原文，如实告知（不能把劣化稿写回输入框）
+      if (fallbackVerdict === 'noChange') {
+        showTip(fallbackHint ? `${t('fallbackNoChange')}：${fallbackHint}` : t('fallbackNoChange'));
+        return;
+      }
+      if (fallbackVerdict === 'worse') {
+        showTip(fallbackHint ? `${t('fallbackWorse')}：${fallbackHint}` : t('fallbackWorse'));
         return;
       }
       // 宿主判定「没有比原文更好的版本」→ 不写回（如实告知，别假装增强过）

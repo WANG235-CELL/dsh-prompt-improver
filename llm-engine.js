@@ -5,19 +5,16 @@
 //   - 每轮调用 LLM 改写 → evaluatePrompt 打分 → 达到 threshold 终止
 //   - 错误降级：LLM 调用失败时返回原引擎结果 + 错误信息
 
-import { evaluatePrompt } from './evaluator.js';
+import { evaluatePrompt, compareToBaseline, SCORE_TOLERANCE } from './evaluator.js';
 import { LLM_META_PROMPT } from './meta-prompt.js';
+
+// 评分容差来自评估器（唯一事实来源）：宿主引擎（index.js）、本引擎与客户端兜底
+// 三处择优共用同一把尺子，避免口径漂移。
 
 // Meta-prompt 来自 meta-prompt.js（唯一事实来源）。
 // 早期这里有一份独立的 V2 版本，它要求「用【角色】等标签分节」，与生产版
 // 「禁止使用【角色】等标签分节」正好相反——同一产品两套相反指令，谁跑到算谁的。
 const META_PROMPT = LLM_META_PROMPT;
-
-/**
- * 评分容差：候选与原文的评分差小于该值视为「噪声级差异」。
- * 与宿主引擎（index.js）的 SCORE_TOLERANCE 保持一致。
- */
-const SCORE_TOLERANCE = 0.01;
 
 export class LLMEngineError extends Error {
   constructor(message, cause) {
@@ -98,9 +95,10 @@ export function createLLMEngine(config = {}) {
         break; // 降级：保留历史最优结果
       }
 
-      const { total } = evaluatePrompt(current, originalText);
+      const cmp = compareToBaseline(current, originalText, SCORE_TOLERANCE);
+      const total = cmp.score;
       // 明显劣于原文 → 不采纳（保护用户原稿）；噪声级差异视为等价
-      if (total >= baseScore - SCORE_TOLERANCE && (!improved || total > bestScore)) {
+      if (cmp.acceptable && (!improved || total > bestScore)) {
         bestScore = total;
         bestText = current;
         improved = true;

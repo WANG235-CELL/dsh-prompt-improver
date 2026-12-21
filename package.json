@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-improver",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "description": "DeepSeek Harness 对话输入框右下角「增强提示词」按钮：Host LLM 迭代收敛优化，本地规则引擎兜底，评分与上下文采集 | Prompt enhancer button for the DSH composer: iterative LLM optimization with a local rule-engine fallback",
   "keywords": [
@@ -63,6 +63,6 @@
     "sync": "node tools/sync-inline.mjs",
     "verify": "node tools/check-pack.mjs",
     "release": "node tools/check-pack.mjs && npm publish",
-    "test": "node selftest-core.mjs && node selftest-llm.mjs && node selftest-route.mjs && node selftest-templates.mjs && node selftest-context.mjs && node selftest-variants.mjs && node selftest-settings.mjs && node selftest-edge.mjs && node selftest-drift.mjs && node selftest-perf.mjs && node selftest-host-engine.mjs"
+    "test": "node selftest-core.mjs && node selftest-evaluator.mjs && node selftest-llm.mjs && node selftest-route.mjs && node selftest-templates.mjs && node selftest-context.mjs && node selftest-variants.mjs && node selftest-settings.mjs && node selftest-edge.mjs && node selftest-drift.mjs && node selftest-perf.mjs && node selftest-host-engine.mjs"
   }
 }
