@@ -3,15 +3,17 @@
  *
  * Client + Host 半边配对：
  * - 入口：conversation.input.right 槽位（提交按钮左侧工具行），28×28 圆形双态按钮。
+ * - 草稿通道（v1.7.0）：优先走宿主契约 —— 读 useInput(s => s.draft)、
+ *   写 inputActions.setDraft(text)（宿主负责历史合并、光标落点、段落切分，
+ *   不会被编辑器状态还原）；契约不可用时才退到 DOM 兜底路径。
  * - 交互：
  *   · 空闲态 ✦（tooltip「增强提示词」）→ 点击：读草稿 → LLM 优化（模型跟随对话框选择）
- *     → 备份原文 → 走宿主原生通路（execCommand select-all + insertText）原地替换
- *     → 按钮切 ↺（tooltip「撤销优化，恢复原稿」）+ 显示评分。
+ *     → 备份原文 → 原地替换 → 按钮切 ↺（tooltip「撤销优化，恢复原稿」）+ 显示评分。
  *   · 已优化态 ↺ → 点击：写回原文 → 回 ✦，备份丢弃（一次性，Q1=a）。
- *   · 用户在优化稿上动笔（input 事件）→ 撤销通道自动关闭、备份丢弃、回 ✦（Q2=b），
- *     恢复只靠宿主原生 Ctrl+Z。
+ *   · 用户在优化稿上动笔（契约草稿变化 / DOM input 事件）→ 撤销通道自动关闭、
+ *     备份丢弃、回 ✦（Q2=b），恢复只靠宿主原生 Ctrl+Z。
  *   · 空草稿点击 → 按钮旁 2s 浮层轻提示「先写点内容」。
- *   · 写入失败（Lexical 还原 DOM）→ 浮层「写入失败」，按钮保持 ✦，可重试。
+ *   · 写入失败（宿主编辑器冻结 / DOM 被还原）→ 浮层「写入失败」，按钮保持 ✦，可重试。
  * - LLM 增强通道：
  *   · 按钮 onClick：fetch 同源 /prompt-optimizer/enhance → 宿主 webServer 路由 →
  *     ctx.llm.prepareCall + call.stream（模型自动跟随对话框当前选择、凭据用宿主配置，
@@ -63,7 +65,7 @@ function registerPromptOptimizer(require) {
     ReactDOM = null;
   }
 
-  const VERSION = 'v1.6.0';
+  const VERSION = 'v1.7.0';
 
   // ================================================================
   // PO_SETTINGS —— 与 settings-core.js 同源的纯函数副本（内联）。
@@ -1282,6 +1284,95 @@ function registerPromptOptimizer(require) {
     return draftSignature(a) === draftSignature(b);
   }
 
+  // ================================================================
+  // 宿主草稿契约（useInput / inputActions）
+  // ================================================================
+  /**
+   * 契约写入确认超时：宿主受理 setDraft 后，多久没在 InputState 里反映出来就算失败。
+   * 宿主受理 ≠ 写成功（编辑器可能被冻结），所以必须回读校验。
+   */
+  const PO_CONTRACT_WRITE_TIMEOUT_MS = 4000;
+
+  /**
+   * 「用户改动了优化稿吗」的判定（纯函数）。
+   *
+   * 契约模式下没有 DOM input 事件可听，改动信号来自宿主草稿投影本身：
+   * 当前草稿与优化基线不一致（忽略空白差异）就说明用户动过手，
+   * 这时撤销通道必须关闭 —— 否则一次撤销就会把用户的新输入覆盖掉。
+   */
+  function shouldResetOptimizedPhase(st, draftValue) {
+    if (!st || st.phase !== 'optimized') return false;
+    if (draftValue == null) return false;
+    return !sameDraftText(draftValue, st.baseline);
+  }
+
+  /**
+   * 宿主草稿端口：读用 useInput(s => s.draft)，写用 inputActions.setDraft(text)。
+   *
+   * 为什么优先于 DOM：宿主 setDraft 会做占位符净化、换行切段、光标落点与历史合并，
+   * 且不会被编辑器状态还原；DOM 直写（execCommand / innerHTML）都可能悄悄失败。
+   *
+   * 返回的 port 形状与 DOM 兜底一致（key / read / write），调用方不必知道走的是哪条路。
+   */
+  function useContractDraftPort(props) {
+    const useInput = props && typeof props.useInput === 'function' ? props.useInput : null;
+    const draft = useInput
+      ? (useInput((s) => (s && typeof s.draft === 'string' ? s.draft : '')) || '')
+      : '';
+    const draftRef = useRef(draft);
+    draftRef.current = draft;
+    const keyRef = useRef({});
+    const pendingRef = useRef(null);
+    const portRef = useRef(null);
+    // 闭包里要用到的宿主对象都走 ref：port 必须跨渲染稳定，否则 effect 依赖会抖动。
+    const inputActionsRef = useRef(null);
+    inputActionsRef.current = (props && props.inputActions) || null;
+    const timeoutRef = useRef(PO_CONTRACT_WRITE_TIMEOUT_MS);
+    const configured = Number(props && props.contractWriteTimeoutMs);
+    timeoutRef.current = configured > 0 ? configured : PO_CONTRACT_WRITE_TIMEOUT_MS;
+
+    useEffect(() => {
+      const pending = pendingRef.current;
+      if (!pending) return;
+      // 宿主已把新草稿投影出来 → 写回成功
+      if (sameDraftText(draft, pending.text)) {
+        clearTimeout(pending.timer);
+        pendingRef.current = null;
+        pending.resolve(true);
+      }
+    }, [draft]);
+
+    if (!portRef.current) {
+      portRef.current = {
+        key: () => keyRef.current,
+        target: () => ({
+          key: keyRef.current,
+          read: () => draftRef.current,
+          write: (text) => new Promise((resolve) => {
+            const next = String(text ?? '');
+            // 内容没变 → 不必再写宿主草稿（避免多余的历史记录）
+            if (sameDraftText(next, draftRef.current)) { resolve(true); return; }
+            const actions = inputActionsRef.current;
+            if (!actions || typeof actions.setDraft !== 'function') { resolve(false); return; }
+            const timer = setTimeout(() => {
+              pendingRef.current = null;
+              resolve(false);
+            }, timeoutRef.current);
+            pendingRef.current = { text: next, timer, resolve };
+            try {
+              actions.setDraft(next);
+            } catch (e) {
+              clearTimeout(timer);
+              pendingRef.current = null;
+              resolve(false);
+            }
+          }),
+        }),
+      };
+    }
+    return { port: portRef.current, draft };
+  }
+
   /**
    * 把文本写回编辑器，返回「是否确实写进去了」。
    * 不能信任 execCommand 的返回值：它只表示命令被受理，Lexical 可能随后还原 DOM。
@@ -1814,20 +1905,59 @@ function registerPromptOptimizer(require) {
   }
 
   /**
+   * 只用宿主草稿契约（宿主没装 chat 业务模块时的形态）。
+   */
+  function EnhanceButtonContract(props) {
+    const { port, draft } = useContractDraftPort(props);
+    return h(EnhanceButtonInner, { ...props, nodeStore: null, contractPort: port, draftValue: draft });
+  }
+
+  /**
+   * 宿主契约 + 会话节点仓库都齐备的完整形态。
+   */
+  function EnhanceButtonFull(props) {
+    const nodeStore = props.useChat((s) => s.nodes);
+    const { port, draft } = useContractDraftPort(props);
+    return h(EnhanceButtonInner, { ...props, nodeStore, contractPort: port, draftValue: draft });
+  }
+
+  /**
+   * 按钮变体选择（纯函数，便于自测）。
+   *
+   * 有无这些 hook 走不同组件类型：可用性在同一挂载周期内不会翻转，
+   * 拆成多个组件也让各自的 hook 调用序列保持固定。
+   * - full    ：宿主契约 + 会话节点仓库都有
+   * - contract：只有宿主契约（useInput + inputActions）
+   * - live    ：只有会话节点仓库（useChat），草稿走 DOM 兜底
+   * - plain   ：都没有，纯 DOM 兜底
+   */
+  function pickButtonVariant(props) {
+    const hasChat = !!(props && typeof props.useChat === 'function');
+    // 宿主契约齐备：session scope 的 conversation.input.right 槽位必然提供 useInput + inputActions
+    const hasContract = !!(props && typeof props.useInput === 'function' && props.inputActions);
+    if (hasChat && hasContract) return 'full';
+    if (hasContract) return 'contract';
+    if (hasChat) return 'live';
+    return 'plain';
+  }
+
+  /**
    * 槽位入口组件。
-   * @param {object} props 宿主槽位 props（含标准 props useChat / sessionId 等）
+   * @param {object} props 宿主槽位 props（含标准 props useChat / useInput / inputActions / sessionId 等）
    */
   function EnhanceButton(props) {
-    const useChat = props && typeof props.useChat === 'function' ? props.useChat : null;
-    // 有无 useChat 走不同组件类型：可用性在同一挂载周期内不会翻转，
-    // 拆成两个组件也让各自的 hook 调用序列保持固定。
-    return useChat
-      ? h(EnhanceButtonLive, props)
-      : h(EnhanceButtonInner, { ...props, nodeStore: null });
+    const variant = pickButtonVariant(props);
+    if (variant === 'full') return h(EnhanceButtonFull, props);
+    if (variant === 'contract') return h(EnhanceButtonContract, props);
+    if (variant === 'live') return h(EnhanceButtonLive, props);
+    return h(EnhanceButtonInner, { ...props, nodeStore: null });
   }
 
   function EnhanceButtonInner(props) {
     const nodeStore = (props && props.nodeStore) || null;
+    // 宿主契约端口：有就走契约（useInput / inputActions），没有才退 DOM 兜底
+    const contractPort = (props && props.contractPort) || null;
+    const draftValue = props ? props.draftValue : undefined;
     const [tick, setTick] = useState(0);
     const [tipMsg, setTipMsg] = useState(null);
     const [tipVisible, setTipVisible] = useState(false);
@@ -1841,8 +1971,25 @@ function registerPromptOptimizer(require) {
     const tipTimer = useRef(null);
     const panelRef = useRef(null);
 
-    // 相位来自「当前这个输入框」的状态槽，不再共享全局单例
-    const phase = storeFor(editorRef.current).phase;
+    // DOM 兜底端口：与契约端口同形（key / read / write），调用方不感知差异
+    const domPortRef = useRef(null);
+    if (!domPortRef.current) {
+      domPortRef.current = {
+        key: () => editorRef.current,
+        target: () => {
+          const ed = editorRef.current || findEditor(btnRef.current);
+          return {
+            key: ed,
+            read: () => (ed ? (readDraft(ed).text || '') : ''),
+            write: (text) => writeBack(ed, text),
+          };
+        },
+      };
+    }
+    const draftPort = contractPort || domPortRef.current;
+
+    // 相位来自「当前这个输入框（或契约挂载点）」的状态槽，不再共享全局单例
+    const phase = storeFor(draftPort.key()).phase;
 
     useEffect(() => {
       const listener = () => setTick((t) => t + 1);
@@ -1858,6 +2005,8 @@ function registerPromptOptimizer(require) {
     }, []);
 
     useEffect(() => {
+      // 契约模式不碰 DOM：草稿读写全走宿主契约，无需定位编辑器
+      if (contractPort) return undefined;
       const locate = () => {
         const btn = btnRef.current;
         if (!btn) return;
@@ -1873,12 +2022,14 @@ function registerPromptOptimizer(require) {
       locate();
       const timer = setInterval(locate, 1500);
       return () => { clearInterval(timer); };
-    }, []);
+    }, [contractPort]);
 
     // P0：样式注入（幂等，head 上单份）
     useEffect(() => { ensureStyles(); }, []);
 
     useEffect(() => {
+      // 契约模式没有 DOM input 事件，改动信号由下面的草稿投影 effect 负责
+      if (contractPort) return undefined;
       const editor = editorRef.current;
       if (!editor) return undefined;
       const onInput = () => {
@@ -1892,6 +2043,16 @@ function registerPromptOptimizer(require) {
       editor.addEventListener('input', onInput);
       return () => editor.removeEventListener('input', onInput);
     });
+
+    // 契约模式：用户在优化稿上动笔 → 关闭撤销通道（与 DOM 模式的 input 事件等价）
+    useEffect(() => {
+      if (!contractPort) return;
+      const st = storeFor(contractPort.key());
+      if (shouldResetOptimizedPhase(st, draftValue)) {
+        st.setPhase('idle', null);
+        setScore(null);
+      }
+    }, [contractPort, draftValue]);
 
     const showTip = (message) => {
       setTipMsg(message);
@@ -2011,25 +2172,25 @@ function registerPromptOptimizer(require) {
     // 模块级宿主通道缓存（每次点击直调，无引擎缓存需求）
 
     const onClick = async () => {
-      const editor = editorRef.current || findEditor(btnRef.current);
-      const st = storeFor(editor);
+      const target = draftPort.target();
+      const st = storeFor(target.key);
       if (st.phase === 'optimized') {
-        const target = st.original ?? '';
+        const original = st.original ?? '';
         // 撤销前比对基线：用户或宿主已改过内容 → 拒绝覆盖，直接退回空闲态
-        if (st.baseline == null || !sameDraftText(readDraft(editor).text, st.baseline)) {
+        if (st.baseline == null || !sameDraftText(target.read(), st.baseline)) {
           st.setPhase('idle', null);
           setScore(null);
           showTip(t('undoConflict'));
           return;
         }
-        const ok = await writeBack(editor, target);
+        const ok = await target.write(original);
         st.setPhase('idle', null);
         setScore(null);
         if (!ok) showTip(t('writeFail'));
         return;
       }
-      const draft = readDraft(editor);
-      if (!draft.ok || !draft.text.trim()) {
+      const draftText = target.read();
+      if (!draftText || !draftText.trim()) {
         showTip(t('empty'));
         return;
       }
@@ -2044,14 +2205,14 @@ function registerPromptOptimizer(require) {
       const selection = PO_SETTINGS.resolveSelection(settings, { hostModels: hostModelsCache.list });
       // 尾部窗口：短草稿（< CTX_DRAFT_MIN）才采集最近对话辅助场景推断（成本豁免）
       const context =
-        draft.text.trim().length < CTX_DRAFT_MIN ? collectRecentContext(nodeStore, settings.ctxMessages) : '';
+        draftText.trim().length < CTX_DRAFT_MIN ? collectRecentContext(nodeStore, settings.ctxMessages) : '';
       let result;
       let usedFallback = false;
       let fallbackReason = '';
       let hostWarning = '';
       let cached = false;
       try {
-        const host = await enhanceViaHost(draft.text, context, selection, myController.signal);
+        const host = await enhanceViaHost(draftText, context, selection, myController.signal);
         result = { optimized: host.optimized, score: host.score, iterations: host.iterations, errors: host.errors || [] };
         cached = Boolean(host.cached);
         if (!result.optimized || !result.optimized.trim()) throw new Error('LLM 返回空内容');
@@ -2059,7 +2220,7 @@ function registerPromptOptimizer(require) {
         // 这种"谎报成功"以前被静默吞掉：原文被当成优化结果写回，用户毫无感知。
         if (result.errors.length) {
           const firstError = String(result.errors[0] || '').trim();
-          if (result.optimized.trim() === draft.text.trim()) {
+          if (result.optimized.trim() === draftText.trim()) {
             // 没有产出任何改进 → 走本地兜底，并把真实原因带给用户
             throw new Error(firstError || '宿主未返回优化结果');
           }
@@ -2071,35 +2232,35 @@ function registerPromptOptimizer(require) {
         if (mySeq !== enhanceSeq || (e && e.name === 'AbortError')) return;
         // 宿主通道失败 → 本地规则兜底；把真实原因带到提示里，用户才知道为什么降级
         usedFallback = true;
-        result = PO_ENGINE.optimize(draft.text);
+        result = PO_ENGINE.optimize(draftText);
         const msg = String((e && e.message) || e || '').trim();
         fallbackReason = msg.slice(0, 80);
         result.errors = (result.errors || []).concat(msg);
       }
       if (mySeq !== enhanceSeq) return;
       if (myController === enhanceController) enhanceController = null;
-      const sc = PO_EVALUATOR.evaluatePrompt(result.optimized, draft.text).total;
+      const sc = PO_EVALUATOR.evaluatePrompt(result.optimized, draftText).total;
       setLoading(false);
       if (!result.optimized) {
         showTip(t('empty'));
         return;
       }
       // 宿主判定「没有比原文更好的版本」→ 不写回（如实告知，别假装增强过）
-      if (!shouldWriteBack(result.optimized, draft.text, usedFallback)) {
+      if (!shouldWriteBack(result.optimized, draftText, usedFallback)) {
         showTip(t('noImprovement'));
         return;
       }
       // 等待期间用户又改了草稿 → 绝不覆盖他的新输入
-      if (!sameDraftText(readDraft(editor).text, draft.text)) {
+      if (!sameDraftText(target.read(), draftText)) {
         showTip(t('draftChanged'));
         return;
       }
-      const ok = await writeBack(editor, result.optimized);
+      const ok = await target.write(result.optimized);
       if (!ok) {
         showTip(t('writeFail'));
         return;
       }
-      st.setPhase('optimized', draft.text, result.optimized);
+      st.setPhase('optimized', draftText, result.optimized);
       setScore(sc);
       const tipText = pickTip({ usedFallback, fallbackReason, hostWarning, cached });
       if (tipText) showTip(tipText);

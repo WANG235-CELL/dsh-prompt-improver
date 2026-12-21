@@ -221,7 +221,8 @@ assert.ok(clientSrc.includes('function SettingsPanel'), 'client.js 应含设置�
 assert.ok(clientSrc.includes('onContextMenu'), '按钮应支持右键打开面板');
 assert.ok(/collectRecentContext\(nodeStore, settings\.ctxMessages\)/.test(clientSrc), '上下文条数应来自设置');
 assert.ok(/resolveSelection\(settings, \{ hostModels: hostModelsCache\.list \}\)/.test(clientSrc), '应按设置解析模型选择');
-assert.ok(/enhanceViaHost\(draft\.text, context, selection/.test(clientSrc), '请求应携带模型选择');
+// 变量名会随重构变动，这里只校验「增强请求携带了上下文与模型选择」这一契约
+assert.ok(/enhanceViaHost\([^,]+,\s*context,\s*selection/.test(clientSrc), '请求应携带模型选择');
 assert.ok(clientSrc.includes('settingsBus'), '应有设置状态总线');
 assert.ok(clientSrc.includes('prompt-optimizer/models'), '应拉取宿主模型清单');
 assert.ok(clientSrc.includes('prompt-optimizer/test-model'), '应支持自定义模型连通性测试');

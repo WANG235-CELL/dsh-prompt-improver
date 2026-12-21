@@ -100,14 +100,54 @@ function makeDoc() {
   return doc;
 }
 
+// ---- 迷你 hook 运行时（测宿主契约端口这类 React hook 逻辑）----
+// 不用真 React：只需 useRef/useState 稳定、useEffect 按渲染冲刷。
+function makeHookRuntime() {
+  const slots = [];
+  let cursor = 0;
+  const effects = [];
+  return {
+    useRef(initial) {
+      const i = cursor; cursor += 1;
+      if (!slots[i]) slots[i] = { current: initial };
+      return slots[i];
+    },
+    useState(initial) {
+      const i = cursor; cursor += 1;
+      if (!slots[i]) slots[i] = { value: typeof initial === 'function' ? initial() : initial };
+      const slot = slots[i];
+      return [slot.value, (v) => { slot.value = typeof v === 'function' ? v(slot.value) : v; }];
+    },
+    useEffect(fn) { effects.push(fn); },
+    /** 跑一轮「渲染」：重置 hook 游标 → 执行组件体 → 冲刷 effects */
+    render(fn) {
+      cursor = 0;
+      const out = fn();
+      const pending = effects.splice(0, effects.length);
+      for (const e of pending) e();
+      return out;
+    },
+  };
+}
+
+function makeReactShim(hooks) {
+  return {
+    createElement: () => null,
+    Fragment: null,
+    useState: hooks.useState,
+    useRef: hooks.useRef,
+    useEffect: hooks.useEffect,
+  };
+}
+
 // ---- client.js 载入（打桩 window/document/rAF，捕获 factory，抽 __internals）----
 const CLIENT_ANCHOR = "  return {\n    inject: ['slots'],";
-function loadClientModule({ doc = makeDoc(), raf } = {}) {
+function loadClientModule({ doc = makeDoc(), raf, react } = {}) {
   const src = readFileSync(path.join(dir, 'client.js'), 'utf8');
   if (!src.includes(CLIENT_ANCHOR)) throw new Error('client.js 注入锚点未找到');
   const patched = src.replace(
     CLIENT_ANCHOR,
-    "  function __internals() { return { collectRecentContext, findEditor, readDraft, writeBack, armProgrammaticWrite, isProgrammaticInput, storeFor, poStores, poStateListeners, sameDraftText, draftSignature, ensureStyles, enhanceViaHost, fetchHostModels, testCustomModel, describeSelection, shouldWriteBack, pickTip, t, DICT, LOCALE_NS, setupLocale }; }\n  return {\n    __internals,\n    inject: ['slots'],",
+    "  function __internals() { return { collectRecentContext, findEditor, readDraft, writeBack, armProgrammaticWrite, isProgrammaticInput, storeFor, poStores, poStateListeners, sameDraftText, draftSignature, ensureStyles, enhanceViaHost, fetchHostModels, testCustomModel, describeSelection, shouldWriteBack, pickTip, useContractDraftPort, shouldResetOptimizedPhase, pickButtonVariant, t, DICT, LOCALE_NS, setupLocale }; }\n  return {\n    __internals,\n    inject: ['slots'],",
   );
   let captured = null;
   const fakeWindow = { __ModuleLoader__: { load: (spec) => { captured = spec; } } };
@@ -116,6 +156,7 @@ function loadClientModule({ doc = makeDoc(), raf } = {}) {
   if (!captured || typeof captured.factory !== 'function') throw new Error('ModuleLoader.load 未被调用');
   const requireShim = (name) => {
     if (name === 'react') {
+      if (react) return react;
       return { createElement: () => null, Fragment: null, useState: () => [null, () => {}], useRef: () => ({ current: null }), useEffect: () => {} };
     }
     throw new Error(`require(${name}) 在测试中不可用`); // react-dom 缺失 → ReactDOM 降级路径
@@ -628,6 +669,126 @@ await t('C22 describeSelection 三形态', async () => {
   assert.equal(I.describeSelection({ kind: 'follow' }), 'follow');
   assert.equal(I.describeSelection({ kind: 'host', provider: 'openai', model: 'gpt-4o' }), 'host:openai/gpt-4o');
   assert.equal(I.describeSelection({ kind: 'custom', custom: { model: 'my-model' } }), 'custom:my-model');
+});
+
+// ================================================================
+// Part C2：宿主契约端口（useInput / inputActions）
+// ================================================================
+await t('C23 契约端口：读草稿取宿主 InputState 的 draft 投影', async () => {
+  const hooks = makeHookRuntime();
+  const I = loadClientModule({ react: makeReactShim(hooks) });
+  const snapshot = { draft: '用户正在写的草稿' };
+  const useInput = (sel) => sel(snapshot);
+  const out = hooks.render(() => I.useContractDraftPort({
+    useInput,
+    inputActions: { setDraft() {} },
+  }));
+  assert.equal(out.draft, '用户正在写的草稿');
+  assert.equal(out.port.target().read(), '用户正在写的草稿');
+  assert.ok(out.port.key(), '端口必须带状态隔离键');
+});
+
+await t('C24 契约端口：写回经 setDraft，宿主投影出新草稿后才算成功', async () => {
+  const hooks = makeHookRuntime();
+  const I = loadClientModule({ react: makeReactShim(hooks) });
+  let snapshot = { draft: '原稿' };
+  const written = [];
+  const props = {
+    useInput: (sel) => sel(snapshot),
+    inputActions: { setDraft: (t) => { written.push(t); } },
+    contractWriteTimeoutMs: 500,
+  };
+  const out = hooks.render(() => I.useContractDraftPort(props));
+  const p = out.port.target().write('优化稿');
+  assert.deepEqual(written, ['优化稿'], '必须走宿主 setDraft，而不是 DOM 直写');
+  let settled = false;
+  p.then(() => { settled = true; });
+  await sleep(20);
+  assert.equal(settled, false, '宿主还没投影出新草稿前不能报成功');
+  snapshot = { draft: '优化稿' };
+  hooks.render(() => I.useContractDraftPort(props));
+  assert.equal(await p, true, '宿主应用后必须兑现为成功');
+});
+
+await t('C25 契约端口：宿主一直不应用写入 → 超时如实返回 false', async () => {
+  const hooks = makeHookRuntime();
+  const I = loadClientModule({ react: makeReactShim(hooks) });
+  const snapshot = { draft: '原稿' };
+  const props = {
+    useInput: (sel) => sel(snapshot),
+    inputActions: { setDraft() {} }, // 受理但不应用
+    contractWriteTimeoutMs: 80,
+  };
+  const out = hooks.render(() => I.useContractDraftPort(props));
+  const ok = await out.port.target().write('优化稿');
+  assert.equal(ok, false, '写不落地必须如实返回 false，调用方才能提示用户');
+});
+
+await t('C26 契约端口：setDraft 抛异常 → 返回 false 且不挂起', async () => {
+  const hooks = makeHookRuntime();
+  const I = loadClientModule({ react: makeReactShim(hooks) });
+  const snapshot = { draft: '原稿' };
+  const props = {
+    useInput: (sel) => sel(snapshot),
+    inputActions: { setDraft() { throw new Error('编辑器已冻结'); } },
+    contractWriteTimeoutMs: 500,
+  };
+  const out = hooks.render(() => I.useContractDraftPort(props));
+  const ok = await out.port.target().write('优化稿');
+  assert.equal(ok, false, '宿主抛错必须降级为失败，不能让调用方一直等');
+});
+
+await t('C27 契约端口：目标内容与当前一致 → 不重复写且直接成功', async () => {
+  const hooks = makeHookRuntime();
+  const I = loadClientModule({ react: makeReactShim(hooks) });
+  const snapshot = { draft: '同样的内容' };
+  const written = [];
+  const props = {
+    useInput: (sel) => sel(snapshot),
+    inputActions: { setDraft: (t) => { written.push(t); } },
+    contractWriteTimeoutMs: 500,
+  };
+  const out = hooks.render(() => I.useContractDraftPort(props));
+  assert.equal(await out.port.target().write('同样的内容'), true);
+  assert.equal(written.length, 0, '内容相同就不该再写宿主草稿');
+});
+
+await t('C28 契约端口：两个挂载各自独立，状态键不串台', async () => {
+  // 两个挂载 = 两套 hook 运行时（各自独立的模块实例，模拟两次真实挂载）
+  const mk = () => {
+    const hooks = makeHookRuntime();
+    const I = loadClientModule({ react: makeReactShim(hooks) });
+    const snapshot = { draft: 'x' };
+    return hooks.render(() => I.useContractDraftPort({
+      useInput: (sel) => sel(snapshot),
+      inputActions: { setDraft() {} },
+    }));
+  };
+  const a = mk();
+  const b = mk();
+  assert.notEqual(a.port.key(), b.port.key(), '不同挂载必须拿到不同状态键');
+});
+
+await t('C29 shouldResetOptimizedPhase：草稿被改 → 撤销通道必须关闭', async () => {
+  const I = loadClientModule();
+  const st = I.storeFor(makeEl('div'));
+  assert.equal(I.shouldResetOptimizedPhase(st, '任意内容'), false, 'idle 相位不重置');
+  st.setPhase('optimized', '原稿', '优化稿');
+  assert.equal(I.shouldResetOptimizedPhase(st, '优化稿'), false, '与基线一致不重置');
+  assert.equal(I.shouldResetOptimizedPhase(st, ' 优化稿 '), false, '空白差异不算改动');
+  assert.equal(I.shouldResetOptimizedPhase(st, '优化稿\n\n第二行'), true, '追加了新内容必须重置');
+  assert.equal(I.shouldResetOptimizedPhase(st, '用户改过的内容'), true, '内容变了必须重置');
+  assert.equal(I.shouldResetOptimizedPhase(st, undefined), false, '空值不重置');
+});
+
+await t('C30 pickButtonVariant：契约/节点仓库组合决定变体', async () => {
+  const I = loadClientModule();
+  assert.equal(I.pickButtonVariant({ useChat() {}, useInput() {}, inputActions: {} }), 'full');
+  assert.equal(I.pickButtonVariant({ useInput() {}, inputActions: {} }), 'contract');
+  assert.equal(I.pickButtonVariant({ useChat() {} }), 'live');
+  assert.equal(I.pickButtonVariant({}), 'plain');
+  assert.equal(I.pickButtonVariant(null), 'plain');
+  assert.equal(I.pickButtonVariant({ useInput() {} }), 'plain', '缺 inputActions 不算契约');
 });
 
 // ================================================================

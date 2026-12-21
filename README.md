@@ -15,6 +15,7 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 - **评分面板**：结构 / 冗余 / 清晰度 / 格式 / 长度五维评分；以**用户原文为基线**，明显更差的改写自动保留原文并如实提示，绝不把劣化稿写回输入框
 - **超时与取消**：整条链路 100s 总预算（多轮共享），外部取消信号直达模型调用；Agent 工具超时 110s，与客户端 120s 等待三级对齐
 - **撤销**：一键恢复原稿（程序化写入识别，不误伤宿主状态）
+- **宿主契约优先**：草稿读取走 `useInput(s => s.draft)`、写回走 `inputActions.setDraft()`（宿主负责历史合并、光标落点与段落切分，不会被编辑器状态还原）；契约不可用时才退到 DOM 兜底
 - **设置面板**：右键按钮打开——模型选择、上下文条数、自定义模型（Base URL / API Key / 模型 ID，可测连通性）
 - **locale service 接入**：文案经宿主 locale service 注册，语言切换自动跟随
 
@@ -38,7 +39,7 @@ npm install dsh-prompt-improver
 git clone https://github.com/WANG235-CELL/dsh-prompt-improver.git
 cd dsh-prompt-improver
 npm install   # 无运行时依赖，仅可选
-npm test      # 11 个自测套件（含 86 例边界自测）
+npm test      # 11 个自测套件（含 94 例边界自测）
 ```
 
 ## 使用
@@ -81,6 +82,15 @@ chat-context.js   会话尾部窗口抽取（宿主 Chat 契约 → 上下文，
 settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
 ```
+
+## v1.7.0 变更
+
+| 缺口 | 修复 |
+|---|---|
+| 草稿读写靠 DOM 抓取（`querySelector('[contenteditable]')` + `execCommand`），编辑器状态还原时会静默丢失写回 | 改走宿主槽位契约：`useInput(s => s.draft)` 读、`inputActions.setDraft(text)` 写，宿主负责历史合并、光标落点与段落切分；契约缺失时才退 DOM 兜底 |
+| 写回只信宿主受理（`execCommand` 返回 true 就当成功） | 契约写入回读校验：宿主把新草稿投影出来才算成功，超时/异常一律如实返回 false 并提示「写入失败」 |
+| 契约模式下没有 DOM `input` 事件，撤销通道无法感知用户改动 | 草稿投影变化即视为用户动笔，`shouldResetOptimizedPhase()` 关闭撤销通道（与 DOM 模式 input 事件等价） |
+| 契约端口与 DOM 兜底两套读写逻辑分叉 | 统一成同一组 `key / read / write` 端口，调用方不感知走的是哪条路；`pickButtonVariant()` 按可用 hook 选组件形态 |
 
 ## v1.6.0 变更
 
