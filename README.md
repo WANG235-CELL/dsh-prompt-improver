@@ -6,6 +6,8 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 
 > Prompt enhancer button for the DSH composer: iterative LLM optimization with a local rule-engine fallback.
 
+📦 已发布到 npm：**[`dsh-prompt-improver`](https://www.npmjs.com/package/dsh-prompt-improver)**（当前 `1.8.0`，MIT）
+
 ## 功能
 
 - **一键增强**：composer 输入框右下角按钮，对当前草稿做多轮「优化 → 评分 → 收敛」迭代（阈值默认 0.85，最多 2 轮）
@@ -25,10 +27,14 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 
 DSH 内打开插件市场，搜索 `composer optimizer` 或 `提示词`，一键安装。
 
+> 市场每日自动爬取 npm 上的 DSH 插件包，收录需要一点时间；想立刻用，走下面的 npm 安装。
+
 ### 方式二：npm
 
 ```bash
 npm install dsh-prompt-improver
+# 走国内镜像时若提示找不到包，等镜像同步或显式指定官方源：
+npm install dsh-prompt-improver --registry=https://registry.npmjs.org/
 ```
 
 然后在 DSH 插件管理中启用（或重启 DSH 自动加载）。
@@ -39,7 +45,7 @@ npm install dsh-prompt-improver
 git clone https://github.com/WANG235-CELL/dsh-prompt-improver.git
 cd dsh-prompt-improver
 npm install   # 无运行时依赖，仅可选
-npm test      # 11 个自测套件（含 94 例边界自测）
+npm test      # 12 个自测套件（含 95 例边界自测）
 ```
 
 ## 使用
