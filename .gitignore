@@ -1,10 +1,6 @@
-node_modules/
+﻿node_modules/
 *.log
 enhance-log.jsonl
 _edge-index-patch.mjs
 .DS_Store
 Thumbs.db
-
-# Internal release manual and local smoke script (machine paths / account ops), not shipped
-PUBLISH.md
-tools/smoke-real.cjs
