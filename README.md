@@ -27,7 +27,7 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 
 DSH 内打开插件市场，搜索 `composer optimizer` 或 `提示词`，一键安装。
 
-> 市场每日自动爬取 npm 上的 DSH 插件包，收录需要一点时间；想立刻用，走下面的 npm 安装。
+> 市场每日自动爬取 GitHub topic `dsh-plugin` 下的公开仓库（本仓库已打上该 topic），收录需要一点时间；想立刻用，走下面的 npm 安装。
 
 ### 方式二：npm
 
