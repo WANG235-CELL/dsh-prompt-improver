@@ -6,7 +6,7 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 
 > Prompt enhancer button for the DSH composer: iterative LLM optimization with a local rule-engine fallback.
 
-📦 已发布到 npm：**[`dsh-prompt-improver`](https://www.npmjs.com/package/dsh-prompt-improver)**（当前 `1.8.0`，MIT）
+📦 已发布到 npm：**[`dsh-prompt-improver`](https://www.npmjs.com/package/dsh-prompt-improver)**（MIT）· 已发布 `1.8.0`，仓库最新 `1.8.1`
 
 ## 功能
 
@@ -48,6 +48,35 @@ npm install   # 无运行时依赖，仅可选
 npm test      # 12 个自测套件（含 95 例边界自测）
 ```
 
+## 收录与规范符合性（dshfind / dsh-plugin-guide）
+
+市场（dshfind.com）**不需要手动提交**，但要过两道门，缺一不可：
+
+| 门 | 机制（源码级事实） | 本插件状态 |
+|---|---|---|
+| ① 进入市场目录 | 每日 02:17 UTC（北京 10:17）自动爬 GitHub topic `dsh-plugin` 下的公开仓库；另有 npm `keywords:dsh-plugin` 发现通道与人工收录通道 | ✅ 仓库已打 topic `dsh-plugin`（2026-12-23），下一次抓取即收录 |
+| ② npm 包七项复核 | name/version、无 deprecated、无 preinstall/install/postinstall/prepare 生命周期脚本、repository 为 https 且与仓库一致、`dsh.bundle.patch` 为安全相对路径、无 legacy `cordis` 依赖、engines.node + dist integrity 且 tarball 指向官方源 | ✅ 七项全部通过（`npm view dsh-prompt-improver@1.8.0` + 本地包复核） |
+| ③ ENTRY 静态检查 | 市场每晚 `npm pack` → 解包 → 用 `dsh-standards@1.6.8` 跑 `--scope entry --entry-claim static --no-exec` | ✅ `status=pass`、`blocking=0`、`hygiene=0`（本地对官方 checker 复检结果） |
+
+声明字段（`package.json` 的 `dsh`）：
+
+```json
+"dsh": {
+  "capabilities": ["network:ingress", "network:egress", "tools:register"],
+  "labels": ["prompt-modification", "third-party-model-provider", "remote-access"],
+  "engines.dsh": ">=0.2.2-0 <0.3.0"
+}
+```
+
+- `network:ingress` —— 插件在宿主 web server 上注册 `POST /prompt-optimizer/enhance`（仅回环）；
+- `network:egress` —— 客户端调用宿主路由，以及可选的自定义 OpenAI 兼容端点直连；
+- `tools:register` —— 注册 Agent 工具 `prompt-optimizer.enhance`；
+- `prompt-modification` —— 改写用户输入框里的系统提示词；
+- `third-party-model-provider` —— 可接第三方模型端点；
+- `remote-access` —— 声明了入站网络面（与 `network:ingress` 对应）。
+
+> 提示：市场详情页的 README 富化有门槛（仓库 star ≥ 10 才渲染完整 README，否则只有约 60 字薄页）。star 数不影响**收录**，只影响**展示**。
+
 ## 使用
 
 1. 在 DSH 对话输入框写草稿；
@@ -88,6 +117,15 @@ chat-context.js   会话尾部窗口抽取（宿主 Chat 契约 → 上下文，
 settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
 ```
+
+## v1.8.1 变更
+
+| 缺口 | 修复 |
+|---|---|
+| 插件市场（dshfind）的 ENTRY 静态检查判定 `dsh.capabilities` 缺失（观察到 `network:ingress` / `network:egress` / `tools:register` 三个触发点却未声明）→ WARN | 补齐声明：`dsh.capabilities = ["network:ingress","network:egress","tools:register"]`，并按触发映射补 `dsh.labels = ["prompt-modification","third-party-model-provider","remote-access"]` |
+| 未声明宿主版本兼容区间，兼容性检查无从判定（`DSC-02` 恒为 NA、锚点回落默认运行时） | 新增 `engines.dsh = ">=0.2.2-0 <0.3.0"`（实测已装桌面 runtime 为 0.2.2-rc.5，落在区间内） |
+
+> 复检结论：对官方 `dsh-standards@1.6.8` 跑 entry scope，结果由 `status=pass / hygiene 2 WARN` 变为 `status=pass / hygiene 0 / warn=0 / fail=0`。本版为待发布状态，`npm login` 后 `npm run release` 即上架。
 
 ## v1.8.0 变更
 

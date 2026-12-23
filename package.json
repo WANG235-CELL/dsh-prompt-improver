@@ -1,7 +1,10 @@
 {
   "name": "dsh-prompt-improver",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "type": "module",
+  "engines": {
+    "dsh": ">=0.2.2-0 <0.3.0"
+  },
   "description": "DeepSeek Harness 对话输入框右下角「增强提示词」按钮：Host LLM 迭代收敛优化，本地规则引擎兜底，评分与上下文采集 | Prompt enhancer button for the DSH composer: iterative LLM optimization with a local rule-engine fallback",
   "keywords": [
     "deepseek-harness",
@@ -57,7 +60,9 @@
       "platform": "web",
       "immediately": true,
       "inject": []
-    }
+    },
+    "capabilities": ["network:ingress", "network:egress", "tools:register"],
+    "labels": ["prompt-modification", "third-party-model-provider", "remote-access"]
   },
   "scripts": {
     "sync": "node tools/sync-inline.mjs",
