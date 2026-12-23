@@ -1,6 +1,6 @@
 // 变体引擎自测（打桩 fetch）：node selftest-variants.mjs
 import assert from 'node:assert/strict';
-import { createVariantEngine, LLMEngineError } from './llm-engine.js';
+import { createVariantEngine, LLMEngineError } from '../llm-engine.js';
 
 function mockVariantFetch(calls) {
   let i = 0;

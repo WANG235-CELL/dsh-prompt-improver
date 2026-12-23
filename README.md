@@ -100,7 +100,7 @@ npm test      # 12 个自测套件（含 95 例边界自测）
 ## 开发
 
 ```bash
-npm test          # 回归：core / evaluator / llm / route / templates / context / variants / settings / edge / drift / perf / host-engine（12 套件）
+npm test          # 回归：12 套件（test/selftest-*.mjs，纯 Node，无外部依赖）
 npm run verify    # 发布内容校验（npm pack 白名单 15 个文件）
 ```
 
@@ -116,6 +116,9 @@ meta-prompt.js    优化指令模板（提示词工程规则，供迭代收敛�
 chat-context.js   会话尾部窗口抽取（宿主 Chat 契约 → 上下文，纯函数）
 settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
+test/             12 个自测套件（node test/selftest-*.mjs，纯 Node，无外部依赖）
+tools/            sync-inline.mjs（内联代码块同步）、check-pack.mjs（发布内容校验）
+.github/workflows/ci.yml  CI：Ubuntu/Windows × Node 20/22 跑 npm ci + npm test + npm run verify
 ```
 
 ## v1.8.1 变更
@@ -138,7 +141,7 @@ locale/zh.json    中文文案（与 client.js 内置词典同步）
 
 > 风格差异说明：LLM 通道遵循生产 meta-prompt（**禁止**注入【角色】等标签分节），本地兜底引擎保留结构骨架补全规则（会追加【角色】/【背景】等占位节）。两者由同一把评分尺子裁决，但产出风格不同 —— LLM 可用时以 LLM 通道为准。
 
-> 真机冒烟（2026-12-22，DSH web 实例 + Playwright 驱动真实 composer）：宿主通道 `POST /prompt-optimizer/enhance` 返回 200（`score 0.5378`、`improved: true`、`source: llm`），优化稿经宿主契约写回输入框，撤销能还原原文；断开宿主通道后，中等质量草稿保留原文并提示「本地规则未产出更好的版本，已保留原文」，好稿提示「本地规则没有改动你的草稿」，差稿由兜底骨架（评分 60）正常写回。复现步骤见 `PUBLISH.md` 第 2.6 / 2.7 步。
+> 真机冒烟（2026-12-22，DSH web 实例 + Playwright 驱动真实 composer）：宿主通道 `POST /prompt-optimizer/enhance` 返回 200（`score 0.5378`、`improved: true`、`source: llm`），优化稿经宿主契约写回输入框，撤销能还原原文；断开宿主通道后，中等质量草稿保留原文并提示「本地规则未产出更好的版本，已保留原文」，好稿提示「本地规则没有改动你的草稿」，差稿由兜底骨架（评分 60）正常写回。
 
 ## v1.7.0 变更
 

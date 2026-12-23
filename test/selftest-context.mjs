@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const { buildContextPrompt, MAX_CONTEXT_CHARS, DRAFT_AUTO_CONTEXT_MIN } =
-  await import('./index.js');
-const CTX = await import('./chat-context.js');
+  await import('../index.js');
+const CTX = await import('../chat-context.js');
 
 // ---- buildContextPrompt ----
 // 1) 无上下文：原样返回
@@ -32,7 +32,7 @@ assert.ok(MAX_CONTEXT_CHARS >= 3000, 'host 上限应 ≥ client 窗口 3000');
 assert.equal(typeof DRAFT_AUTO_CONTEXT_MIN, 'number', 'DRAFT_AUTO_CONTEXT_MIN 应为数字');
 
 // ---- 设置侧契约：上下文条数可调（0..10，默认 4） ----
-const settings = await import('./settings-core.js');
+const settings = await import('../settings-core.js');
 assert.equal(settings.MIN_CTX_MESSAGES, 0, '上下文条数下限应为 0（不采集）');
 assert.equal(settings.MAX_CTX_MESSAGES, 10, '上下文条数上限应为 10');
 assert.equal(settings.DEFAULT_CTX_MESSAGES, 4, '上下文条数默认值应为 4');
@@ -111,7 +111,7 @@ assert.equal(CTX.buildTailWindow(entries, { maxMessages: 0 }).text, '', '条数�
 assert.equal(CTX.buildTailWindow(null).text, '', 'entries 非数组应返回空串');
 
 // ---- client.js 契约：尾部窗口采集与豁免 ----
-const clientSrc = fs.readFileSync(new URL('./client.js', import.meta.url), 'utf8');
+const clientSrc = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 assert.ok(clientSrc.includes('collectRecentContext'), 'client.js 应含 collectRecentContext');
 assert.ok(clientSrc.includes('CTX_DRAFT_MIN'), 'client.js 应含草稿豁免线 CTX_DRAFT_MIN');
 assert.ok(/CTX_MAX_MESSAGES\s*=\s*PO_SETTINGS\.MAX_CTX_MESSAGES/.test(clientSrc), '尾部窗口上限应由设置常量决定');

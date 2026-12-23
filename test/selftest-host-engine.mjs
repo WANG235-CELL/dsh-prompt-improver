@@ -19,14 +19,14 @@ import {
   combineSignals,
   modelFingerprint,
   selectBestText,
-} from './index.js';
+} from '../index.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 
 // index.js 的内部函数未公开导出：沿用 selftest-edge 的 patch 手法取用。
 // patch 文件写到系统临时目录，避免污染发布包清单（npm run verify 校验文件数）。
 const ANCHOR = 'export default { name, inject, apply };';
-const src = readFileSync(path.join(dir, 'index.js'), 'utf8');
+const src = readFileSync(path.join(dir, '..', 'index.js'), 'utf8');
 if (!src.includes(ANCHOR)) throw new Error('index.js 导出锚点未找到');
 const patchFile = path.join(os.tmpdir(), `prompt-optimizer-host-engine-${process.pid}.mjs`);
 writeFileSync(

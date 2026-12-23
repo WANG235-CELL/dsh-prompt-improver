@@ -21,7 +21,7 @@ const ReactShim = {
 const requireShim = (name) => (name === 'react' ? ReactShim : (() => { throw new Error(`require('${name}') not available in selftest`); })());
 
 // ---- 捕获 client.js 顶层的 load 调用 ----
-const src = fs.readFileSync(new URL('./client.js', import.meta.url), 'utf8');
+const src = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 assert.ok(src.includes("window.__ModuleLoader__.load"), 'client.js 应调用 window.__ModuleLoader__.load');
 
 const win = { __captured__: null, __ModuleLoader__: undefined };
@@ -41,7 +41,7 @@ const spec = win.__captured__ && win.__captured__.spec;
 assert.ok(spec, '应捕获到 load 的 spec');
 // 注册 id 必须与 package.json 的 name 一致：宿主以包名作为客户端图行 id，
 // 不一致时客户端 bundle 整体不加载（症状：按钮不出现、无报错）。
-const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 assert.equal(spec.id, pkg.name, `插件 id 应等于 package.json 的 name（${pkg.name}）`);
 assert.equal(typeof spec.factory, 'function', 'spec 应含 factory');
 
@@ -76,7 +76,7 @@ assert.equal(typeof reg.component, 'function', 'component 应为函数');
 assert.equal(reg.opts.order, 900, 'order 应为 900（排在原生右排控件之后）');
 
 // ---- 引擎同源断言：client.js 的引擎块由 optimizer-core.js 生成（逐字一致性见 selftest-drift.mjs） ----
-const coreSrc = fs.readFileSync(new URL('./optimizer-core.js', import.meta.url), 'utf8');
+const coreSrc = fs.readFileSync(new URL('../optimizer-core.js', import.meta.url), 'utf8');
 for (const marker of ['INLINE:optimizer-core.js', 'FILLER_WORDS', 'FUZZY_WORDS', 'SKELETON_SECTIONS', 'MAX_PARAGRAPH_CHARS']) {
   assert.ok(src.includes(marker), `client.js 应内联引擎标记 ${marker}`);
 }

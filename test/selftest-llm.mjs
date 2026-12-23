@@ -1,6 +1,6 @@
 // LLM 引擎自测（打桩 fetch）：node selftest-llm.mjs
 import assert from 'node:assert/strict';
-import { createLLMEngine, LLMEngineError } from './llm-engine.js';
+import { createLLMEngine, LLMEngineError } from '../llm-engine.js';
 
 // 工具：构造 mock fetch，模拟 OpenAI-compatible 响应
 function mockFetch(behaviors) {

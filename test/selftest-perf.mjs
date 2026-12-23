@@ -13,7 +13,7 @@ import {
   iterationBudget,
   readCache,
   writeCache,
-} from './index.js';
+} from '../index.js';
 
 // ------------------------------------------------------------
 // 假 LLM：记录每次 prepareCall/stream，用于证明缓存命中时**零调用**

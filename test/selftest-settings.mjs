@@ -14,10 +14,10 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const core = await import(new URL('./settings-core.js', import.meta.url));
+const core = await import(new URL('../settings-core.js', import.meta.url));
 
 // ---- 取出 client.js 里的内联副本并执行 ----
-const clientSrc = fs.readFileSync(new URL('./client.js', import.meta.url), 'utf8');
+const clientSrc = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const blockMatch = clientSrc.match(
   /^[ \t]*\/\/ >>> INLINE:settings-core\.js BEGIN[^\n]*\n([\s\S]*?)^[ \t]*\/\/ <<< INLINE:settings-core\.js END[^\n]*$/m,
 );

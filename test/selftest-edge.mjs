@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { evaluatePrompt } from './evaluator.js';
-import { optimize } from './optimizer-core.js';
-import { createLLMEngine, LLMEngineError } from './llm-engine.js';
-import * as settingsCore from './settings-core.js';
+import { evaluatePrompt } from '../evaluator.js';
+import { optimize } from '../optimizer-core.js';
+import { createLLMEngine, LLMEngineError } from '../llm-engine.js';
+import * as settingsCore from '../settings-core.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 let pass = 0;
@@ -143,7 +143,7 @@ function makeReactShim(hooks) {
 // ---- client.js 载入（打桩 window/document/rAF，捕获 factory，抽 __internals）----
 const CLIENT_ANCHOR = "  return {\n    inject: ['slots'],";
 function loadClientModule({ doc = makeDoc(), raf, react } = {}) {
-  const src = readFileSync(path.join(dir, 'client.js'), 'utf8');
+  const src = readFileSync(path.join(dir, '..', 'client.js'), 'utf8');
   if (!src.includes(CLIENT_ANCHOR)) throw new Error('client.js 注入锚点未找到');
   const patched = src.replace(
     CLIENT_ANCHOR,
@@ -1039,15 +1039,15 @@ await t('F2 normalizeCustomModels：超 20 条截断 + 非 id 条目容错', asy
 
 // ---- index.js（Host 侧）：patch 导出 __internals 后直载 ----
 const INDEX_ANCHOR = 'export default { name, inject, apply };';
-const indexSrc = readFileSync(path.join(dir, 'index.js'), 'utf8');
+const indexSrc = readFileSync(path.join(dir, '..', 'index.js'), 'utf8');
 if (!indexSrc.includes(INDEX_ANCHOR)) throw new Error('index.js 导出锚点未找到');
 const patchedIndex = indexSrc.replace(
   INDEX_ANCHOR,
   'export function __internals() { return { iterativeOptimize, callLLM, callCustomLLM, callSelected, customEndpoint, extractCompletionText, THRESHOLD, MAX_ITERATIONS, buildContextPrompt }; }\nexport default { name, inject, apply };',
 );
-const patchFile = path.join(dir, '_edge-index-patch.mjs');
+const patchFile = path.join(dir, '..', '_edge-index-patch.mjs');
 writeFileSync(patchFile, patchedIndex, 'utf8');
-const { __internals: idxInternals } = await import('./_edge-index-patch.mjs');
+const { __internals: idxInternals } = await import('../_edge-index-patch.mjs');
 
 await t('F3 customEndpoint：base / 已带端点 / 空 / 多斜杠', async () => {
   const { customEndpoint } = idxInternals();
@@ -1264,7 +1264,7 @@ await t('G4 decideFallback：兜底稿也必须过「不劣于原文」门槛', 
 
 await t('G3 DICT 与 locale/zh.json 键值一致（防止文案漂移）', async () => {
   const { DICT } = loadClientModule();
-  const zh = JSON.parse(readFileSync(path.join(dir, 'locale', 'zh.json'), 'utf8'));
+  const zh = JSON.parse(readFileSync(path.join(dir, '..', 'locale', 'zh.json'), 'utf8'));
   const missing = Object.keys(DICT).filter((k) => !(k in zh));
   assert.deepEqual(missing, [], `zh.json 缺少 DICT 键：${missing.join(',')}`);
   const diff = Object.keys(DICT).filter((k) => k in zh && zh[k] !== DICT[k]);

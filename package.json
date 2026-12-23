@@ -68,6 +68,6 @@
     "sync": "node tools/sync-inline.mjs",
     "verify": "node tools/check-pack.mjs",
     "release": "node tools/check-pack.mjs && npm publish",
-    "test": "node selftest-core.mjs && node selftest-evaluator.mjs && node selftest-llm.mjs && node selftest-route.mjs && node selftest-templates.mjs && node selftest-context.mjs && node selftest-variants.mjs && node selftest-settings.mjs && node selftest-edge.mjs && node selftest-drift.mjs && node selftest-perf.mjs && node selftest-host-engine.mjs"
+    "test": "node test/selftest-core.mjs && node test/selftest-evaluator.mjs && node test/selftest-llm.mjs && node test/selftest-route.mjs && node test/selftest-templates.mjs && node test/selftest-context.mjs && node test/selftest-variants.mjs && node test/selftest-settings.mjs && node test/selftest-edge.mjs && node test/selftest-drift.mjs && node test/selftest-perf.mjs && node test/selftest-host-engine.mjs"
   }
 }

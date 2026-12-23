@@ -4,7 +4,7 @@
 // 宿主迭代引擎（index.js）、直连 LLM 引擎（llm-engine.js）、客户端兜底（client.js）
 // 三条路径共用同一把尺子。这个套件守住那把尺子本身。
 import assert from 'node:assert/strict';
-import { evaluatePrompt, compareToBaseline, SCORE_TOLERANCE, METRIC_WEIGHTS } from './evaluator.js';
+import { evaluatePrompt, compareToBaseline, SCORE_TOLERANCE, METRIC_WEIGHTS } from '../evaluator.js';
 
 let pass = 0;
 const failures = [];

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkAll, TARGETS, renderBlock } from './tools/sync-inline.mjs';
+import { checkAll, TARGETS, renderBlock } from '../tools/sync-inline.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 let pass = 0;
@@ -21,13 +21,13 @@ async function t(name, fn) {
 }
 
 await t('D1 所有内联块与共享模块逐字一致', async () => {
-  const bad = checkAll(dir);
+  const bad = checkAll(path.join(dir, '..'));
   assert.deepEqual(bad, [], `以下内联块已漂移，请运行 node tools/sync-inline.mjs：\n${bad.join('\n')}`);
 });
 
 await t('D2 内联块确实是自包含的（不残留 import/export 语句）', async () => {
   for (const target of TARGETS) {
-    const text = readFileSync(path.join(dir, target.file), 'utf8');
+    const text = readFileSync(path.join(dir, '..', target.file), 'utf8');
     const re = new RegExp(
       `^[ \\t]*// >>> INLINE:${target.module.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')} BEGIN[^\\n]*\\n([\\s\\S]*?)^[ \\t]*// <<< INLINE:${target.module.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')} END[^\\n]*$`,
       'm',
@@ -42,7 +42,7 @@ await t('D2 内联块确实是自包含的（不残留 import/export 语句）',
 
 await t('D3 生成器是幂等的（连续两次生成结果相同）', async () => {
   const target = TARGETS[0];
-  const src = readFileSync(path.join(dir, target.module), 'utf8');
+  const src = readFileSync(path.join(dir, '..', target.module), 'utf8');
   const a = renderBlock(target, src);
   const b = renderBlock(target, src);
   assert.equal(a, b, '同样的输入必须生成同样的块');
@@ -50,10 +50,10 @@ await t('D3 生成器是幂等的（连续两次生成结果相同）', async ()
 
 await t('D4 内联块的导出名齐全（PO_* 对象含全部导出）', async () => {
   for (const target of TARGETS) {
-    const src = readFileSync(path.join(dir, target.module), 'utf8');
+    const src = readFileSync(path.join(dir, '..', target.module), 'utf8');
     const block = renderBlock(target, src);
     const obj = new Function(`${block}\nreturn PO_${target.key};`)();
-    const mod = await import(pathToFileURL(path.join(dir, target.module)).href);
+    const mod = await import(pathToFileURL(path.join(dir, '..', target.module)).href);
     const modKeys = Object.keys(mod).filter((k) => k !== 'default').sort();
     const blockKeys = Object.keys(obj).sort();
     assert.deepEqual(blockKeys, modKeys, `${target.file}::${target.module} 导出名与模块不一致`);
@@ -64,10 +64,10 @@ await t('D4 内联块的导出名齐全（PO_* 对象含全部导出）', async 
 });
 
 await t('D5 共享模块本身能被 Node 直接加载（生成物不是唯一入口）', async () => {
-  const core = await import('./optimizer-core.js');
-  const ev = await import('./evaluator.js');
-  const set = await import('./settings-core.js');
-  const meta = await import('./meta-prompt.js');
+  const core = await import('../optimizer-core.js');
+  const ev = await import('../evaluator.js');
+  const set = await import('../settings-core.js');
+  const meta = await import('../meta-prompt.js');
   assert.equal(typeof core.optimize, 'function');
   assert.equal(typeof ev.evaluatePrompt, 'function');
   assert.equal(typeof set.readSettings, 'function');
@@ -83,9 +83,9 @@ await t('D5 共享模块本身能被 Node 直接加载（生成物不是唯一�
 });
 
 await t('D6 三条择优路径共用同一把尺子（不各自写死阈值）', async () => {
-  const indexSrc = readFileSync(path.join(dir, 'index.js'), 'utf8');
-  const clientSrc = readFileSync(path.join(dir, 'client.js'), 'utf8');
-  const llmSrc = readFileSync(path.join(dir, 'llm-engine.js'), 'utf8');
+  const indexSrc = readFileSync(path.join(dir, '..', 'index.js'), 'utf8');
+  const clientSrc = readFileSync(path.join(dir, '..', 'client.js'), 'utf8');
+  const llmSrc = readFileSync(path.join(dir, '..', 'llm-engine.js'), 'utf8');
 
   // 宿主迭代引擎与客户端兜底：走内联 evaluator 的 compareToBaseline
   assert.ok(indexSrc.includes('PO_EVALUATOR.compareToBaseline'), 'index.js 必须走 PO_EVALUATOR.compareToBaseline');

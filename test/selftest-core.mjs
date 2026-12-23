@@ -1,6 +1,6 @@
 // 引擎自测：node selftest-core.mjs
 import assert from 'node:assert/strict';
-import { optimize, RULE_KEYS } from './optimizer-core.js';
+import { optimize, RULE_KEYS } from '../optimizer-core.js';
 
 // 1) 空文本
 {
@@ -179,7 +179,7 @@ import { optimize, RULE_KEYS } from './optimizer-core.js';
 assert.deepEqual(RULE_KEYS, ['structure', 'fillers', 'split', 'advisory', 'verbs', 'delimiters', 'examples', 'format', 'length', 'dedup', 'numbering']);
 
 // ============ evaluator（V2 Chunk 2）============
-import { evaluatePrompt, METRIC_WEIGHTS } from './evaluator.js';
+import { evaluatePrompt, METRIC_WEIGHTS } from '../evaluator.js';
 
 // 19) 好 prompt 得高分（≥0.80）
 {
