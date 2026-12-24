@@ -10,10 +10,16 @@
 
 - 仓库治理文件：`CONTRIBUTING.md`、`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`.editorconfig`、`.npmrc`。
 - CI 增加 `npm run sync` 一致性检查（内联块与外部源文件是否同步）。
+- `tools/check-pack.mjs` 的发布守卫补上仓库治理文件与 `test/`、`docs/`、`.github/` 的禁止项，防止协作文件混进 npm 分发包。
 
 ### Changed
 
 - README 的版本变更表迁移到本文件；README 只保留当前版本的快速说明与历史索引。
+- CI 的 `actions/checkout` / `actions/setup-node` 从 v4 升到 v5（改用 Node 24 运行时，消除 GitHub 的 Node 20 弃用警告）。
+
+### Verified
+
+- CI（Ubuntu/Windows × Node 20/22）两轮全绿：治理文件提交 `59cae49`（运行 51575061002）、action 升级提交 `446ac0e`（运行 51582137906），后者确认弃用警告已消失。
 
 ## [1.8.1] - 2026-12-24
 
