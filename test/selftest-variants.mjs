@@ -60,4 +60,4 @@ function mockVariantFetch(calls) {
   assert.equal(r.variants[1].text, '帮我看看', '失败时保留原文');
 }
 
-console.log('变体引擎自测全部通过 ✅');
+console.log('变体引擎自测全部通过');

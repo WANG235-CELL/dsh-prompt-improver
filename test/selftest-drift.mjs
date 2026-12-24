@@ -111,4 +111,4 @@ if (failures.length) {
   failures.forEach((f) => console.error(' ✗ ' + f));
   process.exit(1);
 }
-console.log(`漂移守卫自测全部通过 ✅（${pass} 条）`);
+console.log(`漂移守卫自测全部通过（${pass} 条）`);

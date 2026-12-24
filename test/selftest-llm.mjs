@@ -97,4 +97,4 @@ function goodResponse(text) {
   assert.equal(r.improved, true);
 }
 
-console.log('LLM 引擎自测全部通过 ✅');
+console.log('LLM 引擎自测全部通过');

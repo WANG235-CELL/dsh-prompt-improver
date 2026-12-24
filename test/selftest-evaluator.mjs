@@ -110,5 +110,5 @@ if (failures.length) {
   failures.forEach((f) => console.log(' ✗ ' + f));
   process.exitCode = 1;
 } else {
-  console.log('评估器自测全部通过 ✅');
+  console.log('评估器自测全部通过');
 }

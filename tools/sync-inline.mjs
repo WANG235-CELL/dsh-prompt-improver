@@ -148,7 +148,7 @@ function main() {
       bad.forEach((b) => console.error('  ✗ ' + b));
       process.exit(1);
     }
-    console.log('内联同步检查通过：所有内联块与共享模块一致 ✅');
+    console.log('内联同步检查通过：所有内联块与共享模块一致');
     return;
   }
   const files = buildAll();

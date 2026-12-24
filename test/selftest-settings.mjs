@@ -244,4 +244,4 @@ for (const [name, impl] of IMPLS) {
 }
 assert.notEqual(inline.makeCustomId(), inline.makeCustomId(), 'makeCustomId 应产生不同 id');
 
-console.log(`设置面板自测全部通过 ✅（${CASES.length} 条用例 × ${IMPLS.length} 份实现一致性 + 关键期望值 + client 契约）`);
+console.log(`设置面板自测全部通过（${CASES.length} 条用例 × ${IMPLS.length} 份实现一致性 + 关键期望值 + client 契约）`);

@@ -29,4 +29,4 @@ for (const t of TEMPLATES) {
   assert.ok(r.optimized.includes('【任务】'), `${t.id} 优化后应保留【任务】`);
 }
 
-console.log('模板库自测全部通过 ✅');
+console.log('模板库自测全部通过');

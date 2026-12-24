@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "提示词增强器",
-    "description": "Composer 右下角「增强提示词」按钮：本地规则引擎原地改写输入框草稿，双态撤销（✦ → ↺）。词典与 client.js 内置 DICT 同步（namespace=prompt-optimizer）。",
+    "description": "Composer 右下角「增强提示词」按钮，改写输入框草稿，可撤销。",
     "namespace": "prompt-optimizer"
   },
   "enhance": "增强提示词",

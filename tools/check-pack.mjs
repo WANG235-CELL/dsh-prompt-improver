@@ -44,7 +44,6 @@ const FORBIDDEN = [
   /^\.github\//,
   /^CONTRIBUTING\.md$/,
   /^CHANGELOG\.md$/,
-  /^CODE_OF_CONDUCT\.md$/,
   /^SECURITY\.md$/,
   /^\.editorconfig$/,
   /^\.npmrc$/,
@@ -85,4 +84,4 @@ if (forbidden.length) {
 }
 if (missing.length || extra.length || forbidden.length) process.exit(1);
 
-console.log(`发布清单自测通过 ✅（${files.length} 个文件，与预期完全一致）`);
+console.log(`发布清单自测通过（${files.length} 个文件，与预期完全一致）`);

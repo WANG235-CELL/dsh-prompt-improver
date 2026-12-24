@@ -11,8 +11,3 @@ indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
-
-[*.{yml,yaml}]
-indent_size = 2
-
-# .gitattributes 已把仓库内文本统一为 LF；此处是给编辑器的一致提示。

@@ -229,12 +229,10 @@ export function buildContextPrompt(text, context) {
 // >>> INLINE:meta-prompt.js BEGIN（由 tools/sync-inline.mjs 生成，请勿手改） >>>
 const PO_META = (() => {
   /**
-   * 提示词优化器 · Meta-prompt（唯一事实来源）。
+   * 提示词优化器 · Meta-prompt。
    *
-   * 之前这里有两份：index.js 内联的一份（生产在用）与 llm-engine.js 里一份
-   * 早期 V2 版本——两者内容互相矛盾（V2 要求「用【角色】等标签分节」，
-   * 生产版明令「禁止使用【角色】等标签分节」）。同一产品两套相反指令，
-   * 谁跑到就用谁的规矩。现在只有这一份，index.js 与 llm-engine.js 都从这里取。
+   * index.js 与 llm-engine.js 共用这一份指令。早期有两份互相矛盾的版本
+   * （V2 要求「用【角色】等标签分节」，生产版禁止），现在只留这个。
    */
 
   /** 生产 meta-prompt：让模型把简短指令扩写成自然、可直接执行的高质量提示词。 */

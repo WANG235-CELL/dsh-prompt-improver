@@ -190,4 +190,4 @@ assert.deepEqual(readCache('t1').optimized, 'X', '写入后应能读到');
   assert.equal(res2.payload.cached, false, '失败结果不应被缓存复用');
 }
 
-console.log('性能与缓存自测全部通过 ✅（轮次预算 + 5 分钟草稿缓存）');
+console.log('性能与缓存自测全部通过（轮次预算 + 5 分钟草稿缓存）');

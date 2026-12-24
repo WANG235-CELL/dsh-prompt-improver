@@ -82,4 +82,4 @@ for (const marker of ['INLINE:optimizer-core.js', 'FILLER_WORDS', 'FUZZY_WORDS',
 }
 assert.ok(coreSrc.includes('FILLER_WORDS') && coreSrc.includes('FUZZY_WORDS'), 'optimizer-core.js 应含规则表');
 
-console.log('注册桩自测全部通过 ✅');
+console.log('注册桩自测全部通过');

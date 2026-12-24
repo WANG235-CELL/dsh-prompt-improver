@@ -317,4 +317,4 @@ function makeRes() {
 // 清理临时 patch 文件
 try { rmSync(patchFile, { force: true }); } catch { /* ignore */ }
 
-console.log('宿主引擎契约自测全部通过 ✅（择优基线 + 模型指纹缓存隔离 + 超时取消 + 工具与路由契约）');
+console.log('宿主引擎契约自测全部通过（择优基线 + 模型指纹缓存隔离 + 超时取消 + 工具与路由契约）');

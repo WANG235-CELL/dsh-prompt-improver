@@ -1286,5 +1286,5 @@ if (failures.length) {
   failures.forEach((f) => console.log(' ✗ ' + f));
   process.exitCode = 1;
 } else {
-  console.log('边界条件自测全部通过 ✅');
+  console.log('边界条件自测全部通过');
 }

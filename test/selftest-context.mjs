@@ -127,4 +127,4 @@ assert.ok(clientSrc.includes('PO_CHATCTX.collectChatEntries'), '应通过共享�
 assert.ok(!clientSrc.includes('_bubble_'), '不应再依赖宿主聊天气泡 class');
 assert.ok(!clientSrc.includes('querySelectorAll'), '不应再遍历宿主 DOM 取会话内容');
 
-console.log('尾部窗口上下文自测全部通过 ✅');
+console.log('尾部窗口上下文自测全部通过');

@@ -222,4 +222,4 @@ import { evaluatePrompt, METRIC_WEIGHTS } from '../evaluator.js';
   assert.ok(Math.abs(sum - 1.0) < 1e-9, `权重合计应≈1（实际 ${sum}）`);
 }
 
-console.log('引擎自测全部通过 ✅');
+console.log('引擎自测全部通过');
