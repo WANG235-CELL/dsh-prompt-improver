@@ -128,7 +128,9 @@ tools/            sync-inline.mjs（内联代码块同步）、check-pack.mjs（
 | 插件市场（dshfind）的 ENTRY 静态检查判定 `dsh.capabilities` 缺失（观察到 `network:ingress` / `network:egress` / `tools:register` 三个触发点却未声明）→ WARN | 补齐声明：`dsh.capabilities = ["network:ingress","network:egress","tools:register"]`，并按触发映射补 `dsh.labels = ["prompt-modification","third-party-model-provider","remote-access"]` |
 | 未声明宿主版本兼容区间，兼容性检查无从判定（`DSC-02` 恒为 NA、锚点回落默认运行时） | 新增 `engines.dsh = ">=0.2.2-0 <0.3.0"`（实测已装桌面 runtime 为 0.2.2-rc.5，落在区间内） |
 
-> 复检结论：对官方 `dsh-standards@1.6.8` 跑 entry scope，结果由 `status=pass / hygiene 2 WARN` 变为 `status=pass / hygiene 0 / warn=0 / fail=0`。本版为待发布状态，`npm login` 后 `npm run release` 即上架。
+> 复检结论：对官方 `dsh-standards@1.6.8` 跑 entry scope，结果由 `status=pass / hygiene 2 WARN` 变为 `status=pass / hygiene 0 / warn=0 / fail=0`。
+>
+> 本版已发布：npm 官方源 `dsh-prompt-improver@1.8.1`（`dist-tags.latest = 1.8.1`），安装方式见上文「安装」。
 
 ## v1.8.0 变更
 
