@@ -19,9 +19,11 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         node: ['20', '22']
     steps:
-      - uses: actions/checkout@v4
+      # checkout/setup-node 从 v5 起改用 Node 24 运行时（v4 仍基于 Node 20，
+      # GitHub 已强制迁移并给出弃用警告）。
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
           cache: npm
