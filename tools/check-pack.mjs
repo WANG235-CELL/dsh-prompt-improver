@@ -32,8 +32,23 @@ const EXPECTED = [
   'templates.js',
 ].sort();
 
-// 绝不能进包的文件（自测、工具、调试残留）
-const FORBIDDEN = [/^selftest-.*\.mjs$/, /^tools\//, /^enhance-log\.jsonl$/, /^\.git/];
+// 绝不能进包的文件（自测、工具、调试残留、仓库治理文件）
+const FORBIDDEN = [
+  /^selftest-.*\.mjs$/,
+  /^tools\//,
+  /^enhance-log\.jsonl$/,
+  /^\.git/,
+  // 仓库协作与治理文件：属于 GitHub 仓库，不属于 npm 分发物
+  /^test\//,
+  /^docs\//,
+  /^\.github\//,
+  /^CONTRIBUTING\.md$/,
+  /^CHANGELOG\.md$/,
+  /^CODE_OF_CONDUCT\.md$/,
+  /^SECURITY\.md$/,
+  /^\.editorconfig$/,
+  /^\.npmrc$/,
+];
 
 // Windows 上直接 spawn npm.cmd 会 EINVAL（.cmd 需要 shell），而用
 // shell:true 又会触发 DEP0190 警告。走 cmd.exe 显式执行最稳。

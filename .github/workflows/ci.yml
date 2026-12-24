@@ -34,3 +34,9 @@ jobs:
 
       - name: Verify publish contents
         run: npm run verify
+
+      - name: Verify inline blocks are in sync
+        # client.js 内联了四个纯逻辑模块的源码；改了外部源文件却忘了跑
+        # `npm run sync`，内联块就会与源文件漂移。sync-inline.mjs 自带 --check
+        # 模式，只比对不写入。
+        run: node tools/sync-inline.mjs --check

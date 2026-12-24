@@ -6,7 +6,9 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 
 > Prompt enhancer button for the DSH composer: iterative LLM optimization with a local rule-engine fallback.
 
-📦 已发布到 npm：**[`dsh-prompt-improver`](https://www.npmjs.com/package/dsh-prompt-improver)**（MIT）· 已发布 `1.8.0`，仓库最新 `1.8.1`
+📦 已发布到 npm：**[`dsh-prompt-improver`](https://www.npmjs.com/package/dsh-prompt-improver)**（MIT）· 最新版本 `1.8.1`（`dist-tags.latest = 1.8.1`）
+
+> 变更历史见 [CHANGELOG.md](CHANGELOG.md) · 参与贡献见 [CONTRIBUTING.md](CONTRIBUTING.md) · 安全问题见 [SECURITY.md](SECURITY.md)
 
 ## 功能
 
@@ -102,6 +104,7 @@ npm test      # 12 个自测套件（含 95 例边界自测）
 ```bash
 npm test          # 回归：12 套件（test/selftest-*.mjs，纯 Node，无外部依赖）
 npm run verify    # 发布内容校验（npm pack 白名单 15 个文件）
+npm run sync      # 同步 client.js / index.js 里的内联块（改了共享模块后必跑）
 ```
 
 结构：
@@ -118,10 +121,14 @@ settings-core.js  设置持久化（宿主端）
 locale/zh.json    中文文案（与 client.js 内置词典同步）
 test/             12 个自测套件（node test/selftest-*.mjs，纯 Node，无外部依赖）
 tools/            sync-inline.mjs（内联代码块同步）、check-pack.mjs（发布内容校验）
-.github/workflows/ci.yml  CI：Ubuntu/Windows × Node 20/22 跑 npm ci + npm test + npm run verify
+.github/workflows/ci.yml  CI：Ubuntu/Windows × Node 20/22 跑 npm ci + npm test + npm run verify + 内联同步校验
 ```
 
+> `client.js` 有 2400+ 行：宿主只注入单个 client 文件，四个纯逻辑模块（settings-core / optimizer-core / evaluator / chat-context）的源码因此被内联进其中，由 `tools/sync-inline.mjs` 生成、漂移守卫覆盖。改这四个文件后必须跑 `npm run sync`。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 ## v1.8.1 变更
+
+> 完整变更历史见 [CHANGELOG.md](CHANGELOG.md)。本节只列当前版本要点。
 
 | 缺口 | 修复 |
 |---|---|
@@ -132,36 +139,23 @@ tools/            sync-inline.mjs（内联代码块同步）、check-pack.mjs（
 >
 > 本版已发布：npm 官方源 `dsh-prompt-improver@1.8.1`（`dist-tags.latest = 1.8.1`），安装方式见上文「安装」。
 
-## v1.8.0 变更
+<details>
+<summary>更早版本的变更摘要（v1.6.0 – v1.8.0）</summary>
 
-| 缺口 | 修复 |
-|---|---|
-| 客户端兜底路径的结果**无条件写回**：`shouldWriteBack(optimized, draft, usedFallback)` 首行 `if (usedFallback) return true;` —— 宿主通道一失败，本地规则产出的劣化稿直接覆盖用户输入框（实测中等质量草稿 Δ分 −0.099） | 兜底也过「不劣于原文」门槛：`decideFallback()` 用 `PO_EVALUATOR.compareToBaseline` 裁决，明显劣于原文就保留原稿、如实提示（含第一条改进建议），绝不写回劣化稿 |
-| 三条择优路径各写一份阈值/基线逻辑，口径迟早漂移 | 收敛到 `evaluator.js` 的 `compareToBaseline(candidate, original, tolerance)` + `SCORE_TOLERANCE`；宿主迭代引擎、直连 LLM 引擎、客户端兜底全部调用它，`selftest-drift.mjs` D6 守卫（禁止各自写死阈值） |
-| 评分器本身零测试 | 新增 `selftest-evaluator.mjs`（第 12 套件，11 条用例）：基线自洽、容差内打平、明显劣化拒绝、自定义/非法容差 |
-| 兜底沿用宿主通道的「没有更好版本」文案，语义错位 | 区分「本地规则没有改动你的草稿」与「本地规则未产出更好的版本，已保留原文」两条文案（DICT ↔ `locale/zh.json` 一致性守卫覆盖） |
+完整表格见 [CHANGELOG.md](CHANGELOG.md)，此处仅列每版主线：
 
-> 风格差异说明：LLM 通道遵循生产 meta-prompt（**禁止**注入【角色】等标签分节），本地兜底引擎保留结构骨架补全规则（会追加【角色】/【背景】等占位节）。两者由同一把评分尺子裁决，但产出风格不同 —— LLM 可用时以 LLM 通道为准。
+- **v1.8.0** —— 客户端兜底路径的结果不再无条件写回：兜底稿也要过「不劣于原文」门槛（`compareToBaseline`）；三条择优路径的阈值/基线口径收敛到 `evaluator.js` 唯一来源；新增 `selftest-evaluator.mjs`。
+- **v1.7.0** —— 草稿读写改走宿主槽位契约（`useInput` / `inputActions.setDraft`），契约缺失时才退 DOM 兜底；写回增加回读校验。
+- **v1.6.0** —— 劣化稿不再被当成优化结果（以原文自评为基线）；缓存键纳入真实模型指纹，换模型不命中旧缓存；新增 100s 总预算与外部取消透传。
 
-> 真机冒烟（2026-12-22，DSH web 实例 + Playwright 驱动真实 composer）：宿主通道 `POST /prompt-optimizer/enhance` 返回 200（`score 0.5378`、`improved: true`、`source: llm`），优化稿经宿主契约写回输入框，撤销能还原原文；断开宿主通道后，中等质量草稿保留原文并提示「本地规则未产出更好的版本，已保留原文」，好稿提示「本地规则没有改动你的草稿」，差稿由兜底骨架（评分 60）正常写回。
+</details>
 
-## v1.7.0 变更
+## 参与贡献
 
-| 缺口 | 修复 |
-|---|---|
-| 草稿读写靠 DOM 抓取（`querySelector('[contenteditable]')` + `execCommand`），编辑器状态还原时会静默丢失写回 | 改走宿主槽位契约：`useInput(s => s.draft)` 读、`inputActions.setDraft(text)` 写，宿主负责历史合并、光标落点与段落切分；契约缺失时才退 DOM 兜底 |
-| 写回只信宿主受理（`execCommand` 返回 true 就当成功） | 契约写入回读校验：宿主把新草稿投影出来才算成功，超时/异常一律如实返回 false 并提示「写入失败」 |
-| 契约模式下没有 DOM `input` 事件，撤销通道无法感知用户改动 | 草稿投影变化即视为用户动笔，`shouldResetOptimizedPhase()` 关闭撤销通道（与 DOM 模式 input 事件等价） |
-| 契约端口与 DOM 兜底两套读写逻辑分叉 | 统一成同一组 `key / read / write` 端口，调用方不感知走的是哪条路；`pickButtonVariant()` 按可用 hook 选组件形态 |
+见 [CONTRIBUTING.md](CONTRIBUTING.md)（开发环境、跑测试、提交规范、发布流程）。
 
-## v1.6.0 变更
-
-| 缺口 | 修复 |
-|---|---|
-| 劣化稿被当成优化结果（`bestScore` 从 0 起算，LLM 稿只要 > 0 分就被采纳） | 以原文自评为基线，`selectBestText()` 只采纳不劣于原文的候选；客户端判定「没有更好版本」时不写回并如实提示 |
-| 缓存键不含实际模型（`selection=null` / `follow` 时指纹恒为 `host:\|\|`） | `modelFingerprint()` 解析真实 provider/model 纳入缓存键，换模型不再命中旧缓存 |
-| 无整体时间预算、外部取消传不进模型调用 | 100s 总预算多轮共享（`TOTAL_TIMEOUT_MS`），`combineSignals()` 把外部取消与超时合并后交给 `prepareCall`；工具超时 60s → 110s，与客户端 120s 对齐 |
-| 宿主 `apply()` / 工具契约 / HTTP 路由错误分支零覆盖 | 新增 `selftest-host-engine.mjs`（第 11 套件），并补客户端决策函数与 DICT↔`locale/zh.json` 一致性用例 |
+- 遇到安全问题请**不要**开公开 Issue，见 [SECURITY.md](SECURITY.md)。
+- 参与即表示同意 [行为准则](CODE_OF_CONDUCT.md)。
 
 ## License
 
