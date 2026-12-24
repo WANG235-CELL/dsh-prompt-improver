@@ -8,6 +8,9 @@ DeepSeek Harness（DSH）对话输入框右下角的「增强提示词」按钮�
 
 📦 已发布到 npm：**[`dsh-prompt-improver`](https://www.npmjs.com/package/dsh-prompt-improver)**（MIT）· 最新版本 `1.8.1`（`dist-tags.latest = 1.8.1`）
 
+[![dshfind](https://dshfind.com/api/badge/WANG235-CELL/dsh-prompt-improver?lang=zh)](https://dshfind.com/zh/plugins/WANG235-CELL/dsh-prompt-improver)
+[![npm](https://img.shields.io/npm/v/dsh-prompt-improver?label=npm)](https://www.npmjs.com/package/dsh-prompt-improver)
+
 > 变更历史见 [CHANGELOG.md](CHANGELOG.md) · 参与贡献见 [CONTRIBUTING.md](CONTRIBUTING.md) · 安全问题见 [SECURITY.md](SECURITY.md)
 
 ## 功能
