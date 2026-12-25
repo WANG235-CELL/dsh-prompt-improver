@@ -4,16 +4,12 @@
 
 ## [Unreleased]
 
-### Added
-
-- 仓库补齐协作文件：`CONTRIBUTING.md`、`CHANGELOG.md`、`SECURITY.md`、`.editorconfig`、`.npmrc`。
-- CI 增加内联同步校验（`node tools/sync-inline.mjs --check`）。
-- 发布守卫（`tools/check-pack.mjs`）补上禁止项，防止协作文件和 `test/`、`tools/` 混进 npm 包。
+## [1.8.2] - 2026-12-25
 
 ### Changed
 
-- README 精简：删掉市场收录机制的说明，变更历史移到本文件。
-- CI 的 `actions/checkout` / `actions/setup-node` 升到 v5（改用 Node 24 运行时，消除 Node 20 弃用警告）。
+- 文档精简（运行时无改动）：README 删掉市场收录机制与版本变更表，只留安装、用法、行为说明与开发命令；`CONTRIBUTING.md`、`SECURITY.md`、`CHANGELOG.md` 改写为正常篇幅与口吻；删除 `CODE_OF_CONDUCT.md`。
+- 自测与工具的输出行去掉 emoji。
 
 ## [1.8.1] - 2026-12-24
 
@@ -83,7 +79,8 @@
 
 - 初始版本：宿主侧迭代收敛优化 + 客户端按钮、设置面板、写回撤销、本地规则引擎兜底。
 
-[Unreleased]: https://github.com/WANG235-CELL/dsh-prompt-improver/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/WANG235-CELL/dsh-prompt-improver/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/WANG235-CELL/dsh-prompt-improver/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/WANG235-CELL/dsh-prompt-improver/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/WANG235-CELL/dsh-prompt-improver/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/WANG235-CELL/dsh-prompt-improver/compare/v1.6.0...v1.7.0

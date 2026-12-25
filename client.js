@@ -68,7 +68,7 @@ function registerPromptOptimizer(require) {
     ReactDOM = null;
   }
 
-  const VERSION = 'v1.8.1';
+  const VERSION = 'v1.8.2';
 
   // ================================================================
   // PO_SETTINGS —— 与 settings-core.js 同源的纯函数副本（内联）。
